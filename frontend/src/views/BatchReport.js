@@ -49,9 +49,10 @@ const BatchReportView = {
                   placeholder="≤10 字" @blur="autoSaveShared" />
               </el-form-item>
               <el-form-item>
-                <el-checkbox v-model="isNoCode" style="margin-left:100px;">
-                  纯图文课程（无代码文件）
-                </el-checkbox>
+                <div class="course-mode-options">
+                  <el-checkbox v-model="isNoCode">纯图文课程（无代码文件）</el-checkbox>
+                  <el-checkbox v-model="createVocabulary">生成单词知识点</el-checkbox>
+                </div>
               </el-form-item>
               <!-- 纯图文：课程描述 -->
               <el-form-item v-if="isNoCode" label="课程描述">
@@ -281,8 +282,6 @@ const BatchReportView = {
           <el-card class="section-card">
             <template #header>⚙️ 批量操作</template>
             <div class="sidebar-stack">
-              <el-checkbox v-model="createVocabulary" class="sidebar-checkbox">生成单词知识点</el-checkbox>
-
               <!-- 输出目录设置 -->
               <div class="sidebar-field">
                 <div class="sidebar-field-label">输出目录</div>
