@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>课程报告生成工具 v1.4.1</title>
+  <title>课程报告生成工具 v1.4.2</title>
   <meta name="description" content="少儿编程课程报告自动生成工具：AI 生成内容、模板化 PDF/Word 导出、班级批量处理与加密 API Key 管理。" />
   <link rel="stylesheet" href="styles.css" />
 </head>
@@ -33,7 +33,7 @@
     <section class="hero" id="top">
       <div class="wrap hero-grid">
         <div class="hero-copy">
-          <span class="badge"><span data-version-label>v1.4.1</span> · 已发布</span>
+          <span class="badge"><span data-version-label>v1.4.2</span> · 已发布</span>
           <h1>把一节课，变成一份<br /><em>看得见成长</em>的报告</h1>
           <p class="lede">
             面向少儿编程教师的本地工具。选择课程代码文件夹，AI 生成知识点、内容概述、作业与个性化评价，
@@ -250,13 +250,13 @@ uv run pytest -q</code></pre>
         <div class="section-head">
           <span class="kicker">容器部署</span>
           <h2>从 GitHub 拉取镜像运行</h2>
-          <p>推送到 main 或打版本 tag 时，GitHub Actions 会自动构建 amd64 / arm64 镜像并推送到 GHCR。镜像公开，直接拉取即可。</p>
+          <p>打版本 tag 时，GitHub Actions 会自动构建 amd64 / arm64 镜像并推送到 GHCR。镜像公开，直接拉取即可。</p>
         </div>
         <div class="docker-grid">
           <div class="code-block">
             <div class="code-label">拉取指定版本</div>
             <button class="copy" type="button">复制</button>
-            <pre><code>docker pull ghcr.io/kylo94/course-report-generator:1.4.1</code></pre>
+            <pre><code>docker pull ghcr.io/kylo94/course-report-generator:1.4.2</code></pre>
           </div>
           <div class="code-block">
             <div class="code-label">拉取最新版</div>
@@ -267,7 +267,7 @@ uv run pytest -q</code></pre>
             <div class="code-label">用仓库提供的 compose 文件启动</div>
             <button class="copy" type="button">复制</button>
             <pre><code>docker compose -f docker-compose.ghcr.yml up -d
-CRG_IMAGE_TAG=1.4.1 docker compose -f docker-compose.ghcr.yml up -d</code></pre>
+CRG_IMAGE_TAG=1.4.2 docker compose -f docker-compose.ghcr.yml up -d</code></pre>
           </div>
           <div class="code-block wide">
             <div class="code-label">日常运维</div>
@@ -374,13 +374,12 @@ docker compose -f docker-compose.ghcr.yml down
       <div class="wrap two-col">
         <div class="section-head left">
           <span class="kicker">最近更新</span>
-          <h2>v1.4.1</h2>
+          <h2>v1.4.2</h2>
         </div>
         <ul class="changelog">
-          <li>修复 Windows 打包输出编码与 onefile 产物识别问题。</li>
-          <li>桌面包改为平台原生格式：Windows 为 ZIP，macOS 为 DMG，Linux 为 TAR.GZ。</li>
-          <li>镜像构建只由版本 tag 触发，GitHub Actions 升级到 Node 24。</li>
-          <li>新增项目主页与 <code>docker-compose.ghcr.yml</code> 拉取方案。</li>
+          <li>优化报告工作台布局与全局视觉风格，卡片、按钮与背景焕然一新。</li>
+          <li>将「生成单词知识点」移至基本信息区，与「纯图文课程」并排展示。</li>
+          <li>v1.4.1：修复 Windows 打包编码与 onefile 识别；桌面包改为 ZIP / DMG / TAR.GZ；新增项目主页。</li>
           <li>v1.4.0：思考模式默认关闭并提供设置开关，GHCR 多架构镜像与四平台打包上线。</li>
           <li>v1.3.0：AI 配置迁移到设置页，API Key 加密存储，默认模板后端持久化。</li>
         </ul>
@@ -390,7 +389,7 @@ docker compose -f docker-compose.ghcr.yml down
 
   <footer>
     <div class="wrap footer-inner">
-      <span>课程报告生成工具 · v1.4.1</span>
+      <span>课程报告生成工具 · v1.4.2</span>
       <a href="https://github.com/Kylo94/course-report-generator" target="_blank" rel="noopener">查看源码</a>
     </div>
   </footer>

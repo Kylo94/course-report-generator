@@ -1,5 +1,5 @@
 const SITE_CONFIG = {
-  version: "1.4.1",
+  version: "1.4.2",
   repo: "Kylo94/course-report-generator",
   assets: [
     {
