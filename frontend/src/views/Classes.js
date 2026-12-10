@@ -21,6 +21,12 @@ const ClassesView = {
           <template #default="{ row }">{{ row.schedule_time || '-' }}</template>
         </el-table-column>
         <el-table-column prop="student_count" label="学生数" width="80" />
+        <el-table-column label="课程仓库 / 分支" min-width="200">
+          <template #default="{ row }">
+            <span v-if="row.repo_path" style="color:#409eff">{{ shortRepoName(row.repo_path) }} · {{ row.branch }}</span>
+            <span v-else style="color:#c0c4cc">未绑定</span>
+          </template>
+        </el-table-column>
         <el-table-column label="排序" width="90">
           <template #default="{ row, $index }">
             <el-button size="small" :disabled="$index === 0" @click="moveUp(row, $index)">▲</el-button>
@@ -37,7 +43,7 @@ const ClassesView = {
       </el-table>
 
       <!-- 创建/编辑对话框 -->
-      <el-dialog v-model="dialogVisible" :title="isEditing ? '编辑班级' : '新建班级'" width="400px">
+      <el-dialog v-model="dialogVisible" :title="isEditing ? '编辑班级' : '新建班级'" width="560px">
         <el-form :model="form" label-width="100px" size="small">
           <el-form-item label="班级名称" required>
             <el-input v-model="form.name" maxlength="30" />
@@ -57,6 +63,22 @@ const ClassesView = {
             <el-time-picker v-model="scheduleTime" placeholder="选择时间" format="HH:mm" style="width:140px"
               @change="v => form.schedule_time = v ? v.toTimeString().slice(0,5) : ''" />
           </el-form-item>
+          <el-divider content-position="left">课程数据绑定</el-divider>
+          <el-form-item label="课程仓库">
+            <el-select v-model="form.repo_path" placeholder="不绑定（读取当前工作区）" style="width:100%" clearable
+              @change="onRepoChange">
+              <el-option v-for="r in repoList" :key="r.path" :label="r.name + ' — ' + r.path" :value="r.path" />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="课程分支">
+            <el-select v-model="form.branch" placeholder="先选择课程仓库" style="width:100%"
+              :disabled="!form.repo_path" filterable>
+              <el-option v-for="b in branchOptions" :key="b" :label="b" :value="b" />
+            </el-select>
+          </el-form-item>
+          <div style="font-size:12px;color:#909399;line-height:1.6;margin:-4px 0 8px 100px;">
+            绑定后，生成报告时只读取该仓库此分支<b>已提交</b>的课程文件；不会切换分支、不影响 PyCharm / CLI 工作区。绑定随时可改。
+          </div>
         </el-form>
         <template #footer>
           <el-button @click="dialogVisible = false">取消</el-button>
@@ -75,13 +97,15 @@ const ClassesView = {
       isEditing: false,
       editingId: null,
       saving: false,
-      form: { name: '', schedule_day: '', schedule_time: '' },
+      form: { name: '', schedule_day: '', schedule_time: '', repo_path: '', branch: '' },
       scheduleTime: null,
+      repoList: [],
+      branchOptions: [],
     };
   },
 
   async mounted() {
-    await this.loadClasses();
+    await Promise.all([this.loadClasses(), this.loadRepos()]);
   },
 
   methods: {
@@ -97,10 +121,36 @@ const ClassesView = {
       }
     },
 
+    async loadRepos() {
+      try {
+        const result = await API.classes.repos();
+        this.repoList = result.items || [];
+      } catch (e) {
+        this.$message.error('加载课程仓库失败: ' + e.message);
+      }
+    },
+
+    shortRepoName(path) {
+      return String(path || '').split('/').filter(Boolean).pop() || path;
+    },
+
+    onRepoChange(path) {
+      const repo = this.repoList.find(r => r.path === path);
+      this.branchOptions = repo ? (repo.branches || []) : [];
+      if (!repo) {
+        this.form.branch = '';
+        return;
+      }
+      if (!this.branchOptions.includes(this.form.branch)) {
+        this.form.branch = repo.current_branch || this.branchOptions[0] || '';
+      }
+    },
+
     showCreateDialog() {
       this.isEditing = false;
       this.editingId = null;
-      this.form = { name: '', schedule_day: '', schedule_time: '' };
+      this.form = { name: '', schedule_day: '', schedule_time: '', repo_path: '', branch: '' };
+      this.branchOptions = [];
       this.scheduleTime = null;
       this.dialogVisible = true;
     },
@@ -116,7 +166,10 @@ const ClassesView = {
         name: row.name,
         schedule_day: row.schedule_day || '',
         schedule_time: row.schedule_time || '',
+        repo_path: row.repo_path || '',
+        branch: row.branch || '',
       };
+      this.onRepoChange(this.form.repo_path);
       if (row.schedule_time) {
         const [h, m] = row.schedule_time.split(':');
         const d = new Date();
@@ -129,6 +182,10 @@ const ClassesView = {
     async saveClass() {
       if (!this.form.name) {
         this.$message.warning('班级名称不能为空');
+        return;
+      }
+      if (!!this.form.repo_path !== !!this.form.branch) {
+        this.$message.warning('课程仓库和分支需要同时选择，或同时留空');
         return;
       }
       this.saving = true;

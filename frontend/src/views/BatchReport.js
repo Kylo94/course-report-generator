@@ -29,54 +29,206 @@ const BatchReportView = {
       </div>
 
       <!-- 编辑器主体 -->
-      <div v-else class="editor-layout">
+      <div v-else class="editor-layout" :class="{ 'workflow-single-column': workflowStep === 1 }">
         <!-- 左侧：共享内容编辑 -->
         <div class="editor-main">
 
-          <!-- 基本信息 -->
-          <el-card class="section-card">
-            <template #header>
-              <span>📋 基本信息 — {{ className }}（{{ studentCount }} 名学生）</span>
-              <el-button size="small" link style="float:right" @click="changeClass">更换班级</el-button>
-            </template>
-            <el-form label-width="100px" size="small">
-              <el-form-item label="上课日期">
-                <el-date-picker v-model="config.course_date" type="date" placeholder="选择日期"
-                  value-format="YYYY-MM-DD" style="width:200px" @change="autoSaveShared" />
-              </el-form-item>
-              <el-form-item label="课程名称">
-                <el-input v-model="config.course_topic" maxlength="10" show-word-limit style="width:300px"
-                  placeholder="≤10 字" @blur="autoSaveShared" />
-              </el-form-item>
-              <el-form-item>
-                <div class="course-mode-options">
-                  <el-checkbox v-model="isNoCode">纯图文课程（无代码文件）</el-checkbox>
-                  <el-checkbox v-model="createVocabulary">生成单词知识点</el-checkbox>
-                </div>
-              </el-form-item>
-              <!-- 纯图文：课程描述 -->
-              <el-form-item v-if="isNoCode" label="课程描述">
-                <el-input v-model="config.course_description" type="textarea" :rows="4"
-                  maxlength="2000" show-word-limit
-                  placeholder="详细描述本节课的内容、目标、知识点等，AI 将基于此生成报告" style="width:500px" />
-              </el-form-item>
-              <!-- 普通模式：项目文件夹 -->
-              <el-form-item v-if="!isNoCode" label="项目文件夹">
-                <div style="display:flex;gap:8px;width:100%;">
-                  <el-input v-model="config.project_folder" placeholder="输入项目文件夹绝对路径，或点击📂浏览" style="flex:1" />
-                  <el-button @click="openDirBrowser">📂 浏览</el-button>
-                </div>
-              </el-form-item>
-              <el-form-item label="教师观察（全局）">
-                <el-input v-model="config.teacher_observation" type="textarea" :rows="2"
-                  maxlength="300" show-word-limit
-                  placeholder="输入对班级整体的课堂观察，AI 评价将参考此信息" style="width:400px" @blur="autoSaveShared" />
-              </el-form-item>
-            </el-form>
+          <!-- 分步引导 -->
+          <el-card class="section-card workflow-bar">
+            <div class="workflow-top">
+              <div>
+                <div class="workflow-title">📝 报告生成向导 — {{ className }}</div>
+                <div class="workflow-subtitle">按 4 步完成：内容来源 → 预览生成 → 检查修改 → 选择导出</div>
+              </div>
+              <div class="workflow-exit">
+                <el-button size="small" @click="backToClassList">← 返回班级列表</el-button>
+                <el-button size="small" link type="info" @click="exitWorkbench">退出工作台</el-button>
+              </div>
+            </div>
+            <el-steps :active="workflowStep" finish-status="success" align-center style="margin-top:14px;">
+              <el-step title="1. 内容来源" description="选目录 / Git 分析 / 手填内容" />
+              <el-step title="2. 预览生成" description="日期 / 知识点 / 学生" />
+              <el-step title="3. 检查修改" description="编辑共享与评价" />
+              <el-step title="4. 选择导出" description="勾选并导出" />
+            </el-steps>
+            <div class="workflow-nav">
+              <el-button v-if="workflowStep > 1" size="small" @click="goPrevStep">← 上一步</el-button>
+              <el-button v-if="workflowStep === 3" size="small" @click="saveAllRecords" :loading="savingAll">
+                💾 保存修改
+              </el-button>
+              <span class="workflow-spacer"></span>
+              <el-button v-if="workflowStep < 4" size="small" type="primary"
+                :disabled="!canGoNext" @click="goNextStep">
+                下一步：{{ nextStepLabel }} →
+              </el-button>
+            </div>
           </el-card>
 
-          <!-- 知识点概括（AI 生成后显示） -->
-          <el-card v-if="sharedGenerated" class="section-card">
+          <!-- 第 1 步：数据来源 -->
+          <el-card v-if="workflowStep === 1" class="section-card workflow-step-card">
+            <template #header>第 1 步 · 选择本节课内容的来源</template>
+            <div class="workflow-mode-grid">
+              <div class="workflow-mode-card" :class="{ 'is-active': dataSourceMode === 'manual' }"
+                @click="chooseManualMode">
+                <div class="mode-icon">📂</div>
+                <div class="mode-name">手动选择目录</div>
+                <div class="mode-desc">浏览并选择课程项目文件夹，适合本地已有代码。</div>
+              </div>
+              <div class="workflow-mode-card" :class="{ 'is-active': dataSourceMode === 'git' }"
+                @click="chooseGitMode">
+                <div class="mode-icon">🌿</div>
+                <div class="mode-name">Git 分析（推荐）</div>
+                <div class="mode-desc">按班级绑定分支分析最近提交，自动生成课程目标并写回代码头部。</div>
+              </div>
+              <div class="workflow-mode-card" :class="{ 'is-active': dataSourceMode === 'text' }"
+                @click="chooseTextMode">
+                <div class="mode-icon">✍️</div>
+                <div class="mode-name">手动填写内容（无代码）</div>
+                <div class="mode-desc">适合机器人编程等课程：不用选目录，直接填写课程描述与知识点。</div>
+              </div>
+            </div>
+            <div v-if="dataSourceMode === 'manual'" class="workflow-folder-row">
+              <el-input v-model="config.project_folder" placeholder="输入本课项目文件夹路径" size="default" />
+              <el-button @click="openDirBrowser">📂 浏览</el-button>
+            </div>
+            <div v-if="dataSourceMode === 'text'" class="workflow-text-source">
+              <div class="preview-label">课程描述 <span style="color:#f56c6c;">*</span></div>
+              <el-input v-model="config.course_description" type="textarea" :rows="4"
+                maxlength="2000" show-word-limit
+                placeholder="描述本节课的内容、任务与目标，例如：搭建机器人小车，学习循迹传感器与循环判断……" />
+              <div class="workflow-hint" style="margin-top:6px;">
+                知识点可在第 2 步手动添加；AI 会基于这里的描述生成每位学生的报告。
+              </div>
+            </div>
+            <div v-if="dataSourceMode === 'git' && !bindingInfo" class="workflow-hint warn">
+              该班级尚未绑定课程仓库/分支，请在「班级管理」中绑定后再用 Git 分析，或改用手动选择目录。
+            </div>
+            <div v-if="dataSourceMode === 'git' && bindingInfo" class="workflow-git-box">
+              <div>🔗 已绑定：<b>{{ bindingInfo.repoName }} · {{ bindingInfo.branch }}</b></div>
+              <div class="workflow-git-actions">
+                <el-button type="primary" plain :loading="objectivesLoading" @click="generateObjectives">
+                  {{ objectivesLoading ? objectivesProgressText : '✨ 从提交生成目标' }}
+                </el-button>
+                <el-button v-if="objectivesResult" @click="showObjectivesDialog = true">
+                  查看/编辑目标并写入代码
+                </el-button>
+              </div>
+              <div v-if="objectivesResult" class="workflow-result">
+                ✅ 已从提交推断 {{ objectivesResult.objectives.length }} 条目标；课程目录：
+                <b>{{ objectivesResult.lesson_folder || config.project_folder }}</b>
+              </div>
+              <div v-if="objectivesError" style="color:#f56c6c;font-size:12px;margin-top:6px;">{{ objectivesError }}</div>
+            </div>
+          </el-card>
+
+          <!-- 第 2 步：简易内容预览 -->
+          <el-card v-if="workflowStep === 2" class="section-card workflow-step-card">
+            <template #header>第 2 步 · 简易内容预览</template>
+            <div class="preview-row">
+              <div class="preview-field">
+                <div class="preview-label">课程日期</div>
+                <el-date-picker v-model="config.course_date" type="date" placeholder="选择日期"
+                  value-format="YYYY-MM-DD" style="width:180px" @change="autoSaveShared" />
+              </div>
+              <div class="preview-field">
+                <div class="preview-label">课程名称</div>
+                <el-input v-model="config.course_topic" maxlength="10" show-word-limit
+                  style="width:220px" placeholder="≤10 字" @blur="autoSaveShared" />
+              </div>
+            </div>
+
+            <div class="preview-section">
+              <div class="preview-section-head">
+                <span>🎯 知识点预览</span>
+                <span class="preview-hint">最多 5 条，每条 ≤15 字；留空则由 AI 自动生成</span>
+              </div>
+              <div class="kp-tags">
+                <el-tag v-for="(kp, i) in sharedContent.knowledge_points" :key="i"
+                  closable :disable-transitions="false" @close="removeKp(i)">
+                  {{ kp }}
+                </el-tag>
+                <el-input v-if="kpInputVisible" ref="kpInputRef" v-model="kpInputValue"
+                  class="kp-tag-input" size="small" maxlength="15" show-word-limit
+                  @keyup.enter="confirmKp" @blur="confirmKp" />
+                <el-button v-else size="small" @click="showKpInput"
+                  :disabled="sharedContent.knowledge_points.length >= 5">
+                  + 添加
+                </el-button>
+              </div>
+            </div>
+
+            <div class="preview-section">
+              <div class="preview-section-head">
+                <span>👥 班级人员（{{ selectedGenerateIds.length }}/{{ studentList.length }} 人）</span>
+                <span>
+                  <el-button link type="primary" size="small" @click="selectAllGenerate(true)">全选</el-button>
+                  <el-button link size="small" @click="selectAllGenerate(false)">清空</el-button>
+                </span>
+              </div>
+              <div class="generate-student-grid">
+                <div v-for="s in studentList" :key="s.id" class="generate-student-item">
+                  <el-checkbox v-model="generateChecked[s.id]">{{ s.name }}</el-checkbox>
+                </div>
+                <div v-if="studentList.length === 0" class="workflow-hint warn">
+                  该班级暂无学生，请先到「班级管理」添加。
+                </div>
+              </div>
+            </div>
+
+            <el-collapse class="preview-more">
+              <el-collapse-item title="更多生成设置（教师观察 / 纯图文 / 作业题型）">
+                <el-form label-width="100px" size="small">
+                  <el-form-item label="教师观察">
+                    <el-input v-model="config.teacher_observation" type="textarea" :rows="2"
+                      maxlength="300" show-word-limit
+                      placeholder="输入对班级整体的课堂观察，AI 评价将参考此信息" style="width:100%" @blur="autoSaveShared" />
+                  </el-form-item>
+                  <el-form-item v-if="dataSourceMode !== 'text'">
+                    <div class="course-mode-options">
+                      <el-checkbox v-model="isNoCode">纯图文课程（无代码文件）</el-checkbox>
+                      <el-checkbox v-model="createVocabulary">生成单词知识点</el-checkbox>
+                    </div>
+                  </el-form-item>
+                  <el-form-item v-if="dataSourceMode === 'text'">
+                    <div class="workflow-hint">
+                      ✅ 本课已在第 1 步选择「手动填写内容」，纯图文模式已自动开启；课程描述在那里填写。
+                    </div>
+                  </el-form-item>
+                  <el-form-item v-if="isNoCode && dataSourceMode !== 'text'" label="课程描述">
+                    <el-input v-model="config.course_description" type="textarea" :rows="4"
+                      maxlength="2000" show-word-limit
+                      placeholder="详细描述本节课的内容、目标、知识点等，AI 将基于此生成报告" />
+                  </el-form-item>
+                  <el-form-item label="作业题型">
+                    <el-radio-group v-model="config.homework_type" size="small">
+                      <el-radio-button value="auto">🤖 自动</el-radio-button>
+                      <el-radio-button value="qa">❓ 问答题</el-radio-button>
+                      <el-radio-button value="fill">📝 填空题</el-radio-button>
+                      <el-radio-button value="fix">🔧 纠错题</el-radio-button>
+                    </el-radio-group>
+                  </el-form-item>
+                </el-form>
+              </el-collapse-item>
+            </el-collapse>
+
+            <div class="workflow-export-bar">
+              <span>将为 <strong style="color:#409eff;">{{ selectedGenerateIds.length }}</strong> 名学生生成报告</span>
+              <el-button type="primary" class="btn-feature" @click="batchGenerate"
+                :loading="batchRunning" :disabled="!canGenerate">
+                🚀 生成报告
+              </el-button>
+            </div>
+            <div v-if="batchRunning || batchProgress === 100" style="margin-top:12px;">
+              <div class="workflow-progress-label">{{ batchProgressText || '正在生成...' }}</div>
+              <el-progress :percentage="batchProgress" :stroke-width="12" />
+            </div>
+            <div v-if="batchResults.length > 0" class="workflow-result">
+              ✅ 已生成 {{ batchResults.length }} 份报告草稿，点「下一步」检查并修改。
+            </div>
+          </el-card>
+
+          <!-- 知识点概括（AI 生成后显示，仅第 3 步） -->
+          <el-card v-if="workflowStep === 3 && sharedGenerated" class="section-card">
             <template #header>
               <span>🎯 知识点概括（≤5条，每条≤15字）</span>
               <el-button size="small" type="warning" link style="float:right"
@@ -100,7 +252,7 @@ const BatchReportView = {
           </el-card>
 
           <!-- 能力提升（AI 生成后显示） -->
-          <el-card v-if="sharedGenerated" class="section-card">
+          <el-card v-if="workflowStep === 3 && sharedGenerated" class="section-card">
             <template #header>
               <span>💪 能力提升</span>
               <el-button size="small" type="warning" link style="float:right"
@@ -113,7 +265,7 @@ const BatchReportView = {
           </el-card>
 
           <!-- 内容概述（AI 生成后才显示） -->
-          <el-card v-if="sharedContent.content_items && sharedContent.content_items.length > 0" class="section-card">
+          <el-card v-if="workflowStep === 3 && sharedContent.content_items && sharedContent.content_items.length > 0" class="section-card">
             <template #header>
               <span>📝 内容概述</span>
               <el-button size="small" type="warning" link style="float:right"
@@ -132,7 +284,7 @@ const BatchReportView = {
           </el-card>
 
           <!-- 单词学习（AI 生成后显示） -->
-          <el-card v-if="sharedGenerated" class="section-card">
+          <el-card v-if="workflowStep === 3 && sharedGenerated" class="section-card">
             <template #header>
               <span>📖 单词学习</span>
               <el-button size="small" type="warning" link style="float:right"
@@ -157,7 +309,7 @@ const BatchReportView = {
           </el-card>
 
           <!-- 课后作业（AI 生成后显示） -->
-          <el-card v-if="sharedGenerated" class="section-card">
+          <el-card v-if="workflowStep === 3 && sharedGenerated" class="section-card">
             <template #header>
               <span>📚 课后作业</span>
               <el-button size="small" type="warning" link style="float:right"
@@ -214,7 +366,7 @@ const BatchReportView = {
           </el-card>
 
           <!-- 学生评价列表 -->
-          <el-card class="section-card" v-if="batchResults.length > 0">
+          <el-card class="section-card" v-if="workflowStep === 3 && batchResults.length > 0">
             <template #header>
               <span>⭐ 学生评价（共 {{ batchResults.length }} 人）</span>
               <span style="float:right;display:flex;align-items:center;gap:10px;">
@@ -274,15 +426,47 @@ const BatchReportView = {
             </div>
 
           </el-card>
+
+          <!-- 第 4 步：选择学生并导出 -->
+          <el-card v-if="workflowStep === 4" class="section-card workflow-step-card">
+            <template #header>第 4 步 · 选择学生并导出</template>
+            <div class="workflow-hint">
+              勾选要导出的学生，生成 PDF + Word；全部成功后会自动回到班级列表。
+            </div>
+            <div class="export-check-list">
+              <div v-for="r in batchResults" :key="r.student_id" class="export-check-row">
+                <el-checkbox v-model="exportChecked[r.student_id]" :disabled="!!r.error"
+                  @change="onExportCheckChange">
+                  {{ r.student_name }}
+                </el-checkbox>
+                <el-tag v-if="r.error" type="danger" size="small" effect="plain">生成失败</el-tag>
+                <el-tag v-else type="success" size="small" effect="plain">已生成</el-tag>
+              </div>
+              <div v-if="batchResults.length === 0" class="workflow-hint warn">
+                还没有生成报告，请先回到第 2 步生成。
+              </div>
+            </div>
+            <div class="workflow-export-bar">
+              <span>已勾选 <strong style="color:#409eff;">{{ selectedExportIds.length }}</strong> / {{ batchResults.length }} 人</span>
+              <el-button type="primary" @click="exportReports"
+                :loading="exporting" :disabled="selectedExportIds.length === 0 || exporting">
+                📄 导出选中报告
+              </el-button>
+            </div>
+            <div v-if="exporting || exportProgress > 0" style="margin-top:12px;">
+              <div class="workflow-progress-label">{{ exportProgressText || '准备导出...' }}</div>
+              <el-progress :percentage="exportProgress" :stroke-width="12"
+                :status="exportProgress === 100 ? 'success' : undefined" />
+            </div>
+          </el-card>
         </div>
 
-        <!-- 右侧：侧边栏 -->
-        <div class="editor-sidebar">
-          <!-- 操作 + 输出设置 -->
+        <!-- 右侧：公共设置（第 1 步隐藏，第 2 步起显示） -->
+        <div v-if="workflowStep > 1" class="editor-sidebar">
+          <!-- 输出设置 -->
           <el-card class="section-card">
-            <template #header>⚙️ 批量操作</template>
+            <template #header>⚙️ 公共设置 · 输出</template>
             <div class="sidebar-stack">
-              <!-- 输出目录设置 -->
               <div class="sidebar-field">
                 <div class="sidebar-field-label">输出目录</div>
                 <div style="display:flex;gap:8px;">
@@ -294,36 +478,15 @@ const BatchReportView = {
                   <div class="sidebar-hint-row">导出会创建：<code>{{ outputSubdirHint }}</code></div>
                 </div>
               </div>
-
-              <el-button type="primary" class="btn-feature sidebar-btn" @click="batchGenerate" :loading="batchRunning"
-                :disabled="!config.class_id">
-                🚀 批量生成{{ studentCount > 0 ? '（' + studentCount + '人）' : '' }}
-              </el-button>
-              <div v-if="batchRunning" style="text-align:center;color:#409eff;font-size:13px;">
-                {{ batchProgressText }}
-                <el-progress :percentage="batchProgress" :stroke-width="12" style="margin-top:6px;" />
-              </div>
-
-              <!-- 生成后的导出保存按钮（只导出勾选的学生） -->
-              <div v-if="batchResults.length > 0" class="sidebar-divider"></div>
-              <div v-if="batchResults.length > 0" class="sidebar-stack">
-                <div class="sidebar-hint" style="text-align:center;">
-                  将导出勾选的 <strong style="color:#409eff;">{{ selectedExportIds.length }}</strong> / {{ batchResults.length }} 名学生
-                </div>
-                <el-button type="primary" class="sidebar-btn" @click="saveAllRecords" :loading="savingAll">
-                  💾 保存全部{{ savingAllCount > 0 ? '（已保存' + savingAllCount + '）' : '' }}
-                </el-button>
-                <el-button type="primary" class="sidebar-btn" @click="exportReports" :loading="exporting"
-                  :disabled="batchRunning || selectedExportIds.length === 0">
-                  📄 导出报告（{{ selectedExportIds.length }}）
-                </el-button>
+              <div class="sidebar-hint" style="text-align:center;line-height:1.7;">
+                这里是对本课所有学生生效的公共设置；生成与导出按钮在左侧向导里。
               </div>
             </div>
           </el-card>
 
           <!-- 模板选择 -->
           <el-card class="section-card">
-            <template #header>🎨 模板选择</template>
+            <template #header>🎨 公共设置 · 模板</template>
             <el-radio-group v-model="config.template_id" class="tpl-radio-group">
               <el-radio v-for="t in templateList" :key="t.id" :value="t.id" class="tpl-option">
                 {{ t.name }}
@@ -333,7 +496,7 @@ const BatchReportView = {
 
           <!-- 截图上传 -->
           <el-card class="section-card">
-            <template #header>📷 截图上传</template>
+            <template #header>📷 公共设置 · 截图</template>
 
             <!-- 分类切换 -->
             <el-radio-group v-model="screenshotCategory" size="small" class="shot-category-tabs">
@@ -429,6 +592,120 @@ const BatchReportView = {
         </template>
       </el-dialog>
 
+      <!-- 课程目标预览弹窗 -->
+      <el-dialog v-model="showObjectivesDialog" title="课程目标预览（来自 Git 提交差异）" width="720px">
+        <div v-if="objectivesLoading" style="text-align:center;padding:36px;">
+          <el-icon class="is-loading" size="24"><Loading /></el-icon>
+          <p style="color:#909399;margin-top:8px;">{{ objectivesProgressText }}</p>
+        </div>
+        <div v-else-if="objectivesError" style="color:#f56c6c;padding:16px;line-height:1.7;">
+          {{ objectivesError }}
+        </div>
+        <template v-else-if="objectivesResult">
+          <div style="padding:10px 12px;background:#f5f7fa;border-radius:6px;font-size:12px;line-height:1.8;word-break:break-all;color:#606266;">
+            <div>分支：<strong>{{ objectivesResult.branch }}</strong></div>
+            <div>最近提交：{{ objectivesResult.last_commit.short_sha }} {{ objectivesResult.last_commit.message }}</div>
+            <div>对比提交：{{ objectivesResult.previous_commit ? objectivesResult.previous_commit.short_sha + ' ' + objectivesResult.previous_commit.message : '（无）' }}</div>
+            <div>解析到 {{ objectivesResult.added_line_count }} 行新增代码 · {{ objectivesResult.changed_files.length }} 个变更文件</div>
+            <div v-if="objectivesResult.lesson_folder">
+              课程目录：<strong>{{ objectivesResult.lesson_folder }}</strong>
+              <span v-if="!objectivesResult.lesson_folder_exists" style="color:#e6a23c;">（当前工作区不存在，请先切换工作区分支）</span>
+            </div>
+          </div>
+          <div v-if="objectivesResult.warnings.length" style="margin-top:10px;color:#e6a23c;font-size:12px;line-height:1.7;">
+            <div v-for="(w, wi) in objectivesResult.warnings" :key="wi">⚠ {{ w }}</div>
+          </div>
+          <div style="margin-top:16px;font-size:13px;font-weight:500;">课程目标（可修改）</div>
+          <div v-for="(obj, oi) in objectivesResult.objectives" :key="oi" style="display:flex;align-items:center;gap:8px;margin-top:8px;">
+            <span style="width:20px;color:#909399;">{{ oi + 1 }}.</span>
+            <el-input v-model="objectivesResult.objectives[oi]" maxlength="40" />
+          </div>
+          <div style="margin-top:18px;font-size:13px;font-weight:500;">写入代码头部的注释（可直接修改）</div>
+          <el-input v-model="objectivesCommentDraft" type="textarea" :rows="7"
+            style="margin-top:8px;font-family:monospace;" />
+          <div style="font-size:12px;color:#909399;margin-top:4px;">
+            修改上面的目标后点「按目标重建注释」可同步文本；也可直接在此编辑，写入时以这里的文本为准。
+          </div>
+          <el-button size="small" link style="margin-top:4px;" @click="rebuildObjectivesComment">
+            ↻ 按目标重建注释
+          </el-button>
+          <div v-if="writeHeaderResult" style="margin-top:12px;padding:10px 12px;background:#f0f9eb;border-radius:6px;font-size:12px;line-height:1.8;color:#67c23a;">
+            ✅ 已写入 <b>{{ writeHeaderResult.file }}</b>（{{ writeHeaderResult.language }}）
+            <span v-if="writeHeaderResult.previous_comment">，已替换原有头部注释</span>
+            <div style="color:#909399;">已备份原文件：{{ writeHeaderResult.backup_path }}</div>
+            <div v-if="writeHeaderResult.commit" style="color:#67c23a;">
+              ✅ 已并入上次提交 {{ writeHeaderResult.commit.new_sha.slice(0, 8) }}（提交数不变）
+              <span style="color:#909399;">：{{ writeHeaderResult.commit.message }}</span>
+              <span v-if="writeHeaderResult.commit.needs_force_push" style="color:#e6a23c;">
+                ⚠ 该提交已推送到远端，需手动 git push --force-with-lease 同步（工具不会自动推送）
+              </span>
+            </div>
+            <div v-if="!writeHeaderResult.commit && !writeHeaderResult.warning" style="color:#e6a23c;">
+              ⚠ 未自动提交：目标文件不在 Git 仓库中或仓库没有提交记录
+            </div>
+            <div v-if="writeHeaderResult.warning" style="color:#e6a23c;">
+              ⚠ {{ writeHeaderResult.warning }}
+              <el-button v-if="bindingInfo" link type="warning" size="small" @click="switchToBoundBranch">
+                切换到 {{ bindingInfo.branch }}
+              </el-button>
+            </div>
+          </div>
+          <div style="margin-top:14px;font-size:13px;font-weight:500;">写入目标文件</div>
+          <el-select v-model="headerTargetFile" placeholder="自动识别入口文件" clearable filterable
+            style="width:100%;margin-top:8px;" :loading="headerFilesLoading">
+            <el-option v-for="f in headerCodeFiles" :key="f" :label="f" :value="f" />
+          </el-select>
+          <div v-if="headerFilesError" style="font-size:12px;color:#e6a23c;margin-top:4px;">{{ headerFilesError }}</div>
+          <div style="font-size:12px;color:#909399;margin-top:4px;">
+            写入会替换该文件原有头部注释，原文件自动备份到 data/code-header-backups/；写入后会自动用 git commit --amend 并入上次提交，不新增提交记录。
+          </div>
+        </template>
+        <div v-else style="text-align:center;padding:30px;color:#909399;">暂无内容</div>
+        <template #footer>
+          <el-button @click="showObjectivesDialog = false">关闭</el-button>
+          <el-button :disabled="!objectivesResult" @click="copyObjectivesComment">
+            复制注释到剪贴板
+          </el-button>
+          <el-button type="primary" :disabled="!objectivesResult || !objectivesCommentDraft.trim() || headerWriting"
+            @click="writeObjectivesToHeader">
+            {{ headerWriting ? '写入并提交中...' : '⬇ 写入原文件并自动提交' }}
+          </el-button>
+        </template>
+      </el-dialog>
+
+      <!-- 切换工作区弹窗 -->
+      <el-dialog v-model="showWorkspaceDialog" title="切换工作区分支" width="560px">
+        <div style="font-size:13px;line-height:1.7;color:#606266;">
+          切换会改变磁盘上仓库的实际检出分支，PyCharm / CLI 中打开的同一仓库也会同步变化。
+          请先提交或撤销未提交修改；报告读取仍使用班级绑定分支的只读快照，不受影响。
+        </div>
+        <el-form label-width="100px" style="margin-top:14px;">
+          <el-form-item label="课程仓库">
+            <el-select v-model="workspaceRepoPath" filterable style="width:100%;"
+              :loading="workspaceReposLoading" @change="onWorkspaceRepoChange">
+              <el-option v-for="r in workspaceRepos" :key="r.path"
+                :label="r.name + '（当前：' + (r.current_branch || 'detached') + '）'" :value="r.path" />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="目标分支">
+            <el-select v-model="workspaceBranch" filterable style="width:100%;">
+              <el-option v-for="b in workspaceBranches" :key="b" :label="b" :value="b" />
+            </el-select>
+          </el-form-item>
+        </el-form>
+        <div v-if="dialogWorkspaceStatus && dialogWorkspaceStatus.dirty"
+          style="color:#e6a23c;font-size:12px;line-height:1.7;">
+          ⚠ 当前工作区有未提交改动：{{ dialogWorkspaceStatus.changed_files.slice(0, 3).join('、') }}<span v-if="dialogWorkspaceStatus.changed_files.length > 3"> 等</span>
+        </div>
+        <template #footer>
+          <el-button @click="showWorkspaceDialog = false">取消</el-button>
+          <el-button type="primary" :loading="workspaceSwitching"
+            :disabled="!workspaceRepoPath || !workspaceBranch" @click="confirmSwitchWorkspace">
+            切换分支
+          </el-button>
+        </template>
+      </el-dialog>
+
       <!-- 预览弹窗 -->
       <el-dialog v-model="showPreviewDialog" title="报告预览" width="90%" top="2vh"
         :close-on-click-modal="false" @closed="previewHtml = ''">
@@ -453,6 +730,19 @@ const BatchReportView = {
       selectedClassId: null,
       isNoCode: false,
 
+      // 第 2 步：本课要为哪些学生生成报告（默认全选）
+      generateChecked: {},
+
+      // 当前 project_folder 是依据哪个「仓库|分支」推断出来的；
+      // 绑定或工作区分支变化后要退回仓库根，否则后端会按旧目录做 path-limited 分析。
+      objectivesFolderKey: null,
+
+      // 分步向导
+      workflowStep: 1,
+      dataSourceMode: 'manual',
+      exportProgress: 0,
+      exportProgressText: '',
+
       // 共享内容
       sharedContent: {
         knowledge_points: [],
@@ -472,6 +762,30 @@ const BatchReportView = {
       dirBrowserLoading: false,
       dirBrowserError: null,
       _dirBrowserMode: 'project',
+
+      // Git 提交差异 → 课程目标预览
+      showObjectivesDialog: false,
+      objectivesLoading: false,
+      objectivesProgressText: '正在分析提交差异并生成目标...',
+      objectivesError: '',
+      objectivesResult: null,
+      objectivesCommentDraft: '',
+      headerCodeFiles: [],
+      headerTargetFile: null,
+      headerFilesLoading: false,
+      headerFilesError: '',
+      headerWriting: false,
+      writeHeaderResult: null,
+
+      // 工作区（Git checkout）状态与切换
+      workspaceStatus: null,
+      showWorkspaceDialog: false,
+      workspaceRepos: [],
+      workspaceReposLoading: false,
+      workspaceRepoPath: '',
+      workspaceBranch: '',
+      dialogWorkspaceStatus: null,
+      workspaceSwitching: false,
 
       // 逐学生观察 { student_id: observation_text }
       observations: {},
@@ -525,15 +839,52 @@ const BatchReportView = {
   },
 
   computed: {
+    objectivesCommentBlock() {
+      const r = this.objectivesResult;
+      if (!r) return '';
+      const lines = ['# Course: ' + r.course_title, '# 目标：'];
+      (r.objectives || []).forEach((obj, i) => lines.push('# ' + (i + 1) + '. ' + obj));
+      return lines.join('\n');
+    },
     defaultOutputDir() {
       return this.config.output_dir || '(留空使用默认)';
     },
     outputSubdirHint() {
       return '{上课日期}_{班级名}/PDF(用于打印)/ 与 IMG(用于发送)/';
     },
+    currentClass() {
+      return this.classList.find(cls => cls.id === this.config.class_id) || null;
+    },
     className() {
-      const c = this.classList.find(cls => cls.id === this.config.class_id);
-      return c ? c.name : '';
+      return this.currentClass ? this.currentClass.name : '';
+    },
+    bindingInfo() {
+      const c = this.currentClass;
+      if (!c || !c.repo_path || !c.branch) return null;
+      return {
+        repoPath: c.repo_path,
+        repoName: String(c.repo_path).split('/').filter(Boolean).pop() || c.repo_path,
+        branch: c.branch,
+      };
+    },
+    bindingWarning() {
+      const info = this.bindingInfo;
+      if (!info || !this.config.project_folder) return '';
+      const p = this.config.project_folder.replace(/\/+$/, '');
+      const root = info.repoPath.replace(/\/+$/, '');
+      if (p !== root && !p.startsWith(root + '/')) {
+        return '当前项目文件夹不在绑定仓库内，请从该仓库下重新选择文件夹。';
+      }
+      return '';
+    },
+    branchMismatch() {
+      const info = this.bindingInfo;
+      return !!(info && this.workspaceStatus && this.workspaceStatus.current_branch
+        && this.workspaceStatus.current_branch !== info.branch);
+    },
+    workspaceBranches() {
+      const repo = this.workspaceRepos.find(r => r.path === this.workspaceRepoPath);
+      return repo ? (repo.branches || []) : [];
     },
     studentCount() {
       const c = this.classList.find(cls => cls.id === this.config.class_id);
@@ -545,11 +896,48 @@ const BatchReportView = {
     allEvalSuccess() {
       return this.batchResults.length > 0 && this.successCount === this.batchResults.length;
     },
+    /** 第 2 步勾选为本课生成报告的学生 ID */
+    selectedGenerateIds() {
+      return this.studentList
+        .filter(s => this.generateChecked[s.id])
+        .map(s => s.id);
+    },
+    /** 未勾选的学生传给后端，避免为其生成报告 */
+    excludedStudentIds() {
+      return this.studentList
+        .filter(s => !this.generateChecked[s.id])
+        .map(s => s.id);
+    },
+    canGenerate() {
+      if (!this.config.class_id || this.batchRunning) return false;
+      if (this.selectedGenerateIds.length === 0) return false;
+      if (this.isNoCode && !String(this.config.course_description || '').trim()) return false;
+      return true;
+    },
     /** 勾选导出的学生 ID 列表（过滤生成失败的） */
     selectedExportIds() {
       return this.batchResults
         .filter(r => !r.error && this.exportChecked[r.student_id])
         .map(r => r.student_id);
+    },
+    canGoNext() {
+      if (this.workflowStep === 1) {
+        if (!this.config.class_id) return false;
+        if (this.dataSourceMode === 'text') {
+          return !!String(this.config.course_description || '').trim();
+        }
+        // 兼容：在第 2 步折叠区单独勾选「纯图文」的老用法
+        if (this.isNoCode) return true;
+        if (this.dataSourceMode === 'git') return !!this.bindingInfo;
+        return !!String(this.config.project_folder || '').trim();
+      }
+      if (this.workflowStep === 2 || this.workflowStep === 3) {
+        return this.batchResults.length > 0;
+      }
+      return false;
+    },
+    nextStepLabel() {
+      return ['', '预览并生成', '检查修改', '选择导出'][this.workflowStep] || '';
     },
     /** AI 已生成共享内容（或从历史批量报告加载）后才展示编辑卡片 */
     sharedGenerated() {
@@ -573,6 +961,7 @@ const BatchReportView = {
     const params = Router.getParams();
     if (params.id) {
       await this.loadExistingBatch(parseInt(params.id));
+      await this.refreshWorkspaceStatus();
     }
   },
 
@@ -608,12 +997,180 @@ const BatchReportView = {
       }
     },
 
-    onClassSelected(classId) {
+    async onClassSelected(classId) {
+      // 班级绑定可能在「班级管理」里改过（含分支），进入工作台前刷新，
+      // 否则 analysis 会拿到切换前的旧绑定，读到的自然是旧分支内容。
+      await this.loadClasses();
       this.config.class_id = classId;
+      this.workflowStep = 1;
+      this.exportProgress = 0;
+      this.exportProgressText = '';
+      this.dataSourceMode = this.bindingInfo ? 'git' : 'manual';
       this.batchResults = [];
       this.observations = {};
       this.resetSharedContent();
       this.loadFirstStudentId(classId);
+      // 已绑定分支的班级：把项目文件夹切到该班级绑定的仓库工程根目录
+      this._applyClassRepoRoot(classId);
+      await this.refreshWorkspaceStatus();
+    },
+
+    _applyClassRepoRoot(classId) {
+      const c = this.classList.find(cls => cls.id === classId);
+      if (!c || !c.repo_path || !c.branch) {
+        this.objectivesFolderKey = null;
+        return;
+      }
+      const root = String(c.repo_path).replace(/\/+$/, '');
+      if (!root) return;
+      const key = root + '|' + c.branch;
+      const current = String(this.config.project_folder || '').replace(/\/+$/, '');
+      const inRepo = current === root || current.startsWith(root + '/');
+      // 分支变了，或上次留下的目录不在当前仓库内：退回仓库根，
+      // 让 git 分析从新分支的最近提交重新推断课程文件夹。
+      if (!inRepo || this.objectivesFolderKey !== key) {
+        this.config.project_folder = root;
+        this.objectivesResult = null;
+        this.objectivesError = '';
+        this.writeHeaderResult = null;
+      }
+      this.objectivesFolderKey = key;
+    },
+
+    /** 当前目录是否为「仓库根」，是的话后端会按分支重新推断课程目录 */
+    _isRepoRootFolder() {
+      const info = this.bindingInfo;
+      if (!info || !this.config.project_folder) return false;
+      const root = String(info.repoPath).replace(/\/+$/, '');
+      return String(this.config.project_folder).replace(/\/+$/, '') === root;
+    },
+
+    // ===== 工作区分支切换 =====
+    async refreshWorkspaceStatus() {
+      const info = this.bindingInfo;
+      if (!info) {
+        this.workspaceStatus = null;
+        return;
+      }
+      try {
+        this.workspaceStatus = await API.classes.workspace(info.repoPath);
+      } catch (e) {
+        this.workspaceStatus = null;
+      }
+    },
+
+    async openWorkspaceDialog() {
+      this.showWorkspaceDialog = true;
+      this.workspaceReposLoading = true;
+      try {
+        const res = await API.classes.repos();
+        this.workspaceRepos = res.items || [];
+      } catch (e) {
+        this.workspaceRepos = [];
+        this.$message.error('加载仓库列表失败: ' + e.message);
+      } finally {
+        this.workspaceReposLoading = false;
+      }
+      const info = this.bindingInfo;
+      // 绑定仓库不在自动发现目录里时，也把它加进候选列表
+      if (info && !this.workspaceRepos.some(r => r.path === info.repoPath)) {
+        try {
+          const [branches, workspace] = await Promise.all([
+            API.classes.repoBranches(info.repoPath),
+            API.classes.workspace(info.repoPath),
+          ]);
+          this.workspaceRepos.unshift({
+            name: info.repoName,
+            path: info.repoPath,
+            branches: branches.branches || [],
+            current_branch: workspace.current_branch || null,
+          });
+        } catch (e) {
+          // 仓库读取失败时保留原列表，用户仍会看到切换失败提示
+        }
+      }
+      const target = this.workspaceRepos.find(r => r.path === (info && info.repoPath));
+      this.workspaceRepoPath = target ? target.path : (this.workspaceRepos[0]?.path || '');
+      this.workspaceBranch = target && info && info.branch
+        ? info.branch
+        : (this.workspaceRepos.find(r => r.path === this.workspaceRepoPath)?.current_branch || '');
+      await this._refreshDialogWorkspace();
+    },
+
+    async onWorkspaceRepoChange(path) {
+      const repo = this.workspaceRepos.find(r => r.path === path);
+      this.workspaceBranch = repo
+        ? (repo.current_branch || (repo.branches[0] || ''))
+        : '';
+      await this._refreshDialogWorkspace();
+    },
+
+    async _refreshDialogWorkspace() {
+      this.dialogWorkspaceStatus = null;
+      if (!this.workspaceRepoPath) return;
+      try {
+        this.dialogWorkspaceStatus = await API.classes.workspace(this.workspaceRepoPath);
+      } catch (e) {
+        // 状态读取失败不阻止尝试切换，后端会给出明确错误
+      }
+    },
+
+    async confirmSwitchWorkspace() {
+      if (!this.workspaceRepoPath || !this.workspaceBranch) {
+        this.$message.warning('请选择仓库和目标分支');
+        return;
+      }
+      if (this.dialogWorkspaceStatus && this.dialogWorkspaceStatus.current_branch === this.workspaceBranch) {
+        this.$message.info('当前已在该分支');
+        this.showWorkspaceDialog = false;
+        return;
+      }
+      const repoName = String(this.workspaceRepoPath).split('/').filter(Boolean).pop() || this.workspaceRepoPath;
+      const from = this.dialogWorkspaceStatus?.current_branch || '未知';
+      try {
+        await this.$confirm(
+          `确定把仓库「${repoName}」从 ${from} 切换到 ${this.workspaceBranch}？PyCharm / CLI 中打开的同一仓库也会切换。`,
+          '切换工作区',
+          { type: 'warning', confirmButtonText: '确认切换' },
+        );
+      } catch (e) {
+        return;
+      }
+      this.workspaceSwitching = true;
+      try {
+        const result = await API.classes.switchWorkspace({
+          repo_path: this.workspaceRepoPath,
+          branch: this.workspaceBranch,
+        });
+        this.$message.success(result.switched ? `已切换到 ${result.current_branch}` : `当前已是 ${result.current_branch}`);
+        this.showWorkspaceDialog = false;
+        this.writeHeaderResult = null;
+        // 分支变了，旧目录是上一个分支推断出来的；退回仓库根，
+        // 下次「从提交生成目标」会按新分支重新推断课程目录。
+        const info = this.bindingInfo;
+        if (info && this.workspaceRepoPath === info.repoPath && result.switched) {
+          this.config.project_folder = info.repoPath;
+          this.objectivesFolderKey = null;
+          this.objectivesResult = null;
+          this.objectivesError = '';
+          this.$message.info('课程目录已重置为仓库根，下次分析会按新分支重新推断');
+        }
+        await this.refreshWorkspaceStatus();
+      } catch (e) {
+        this.$message.error('切换失败：' + e.message);
+        await this._refreshDialogWorkspace();
+      } finally {
+        this.workspaceSwitching = false;
+      }
+    },
+
+    async switchToBoundBranch() {
+      const info = this.bindingInfo;
+      if (!info) return;
+      this.workspaceRepoPath = info.repoPath;
+      this.workspaceBranch = info.branch;
+      await this._refreshDialogWorkspace();
+      await this.confirmSwitchWorkspace();
     },
 
     async loadFirstStudentId(classId) {
@@ -623,11 +1180,14 @@ const BatchReportView = {
         const students = result.items || [];
         this.studentList = students.filter(s => s.class_id === classId);
         this.firstStudentId = this.studentList.length > 0 ? this.studentList[0].id : null;
-        // 初始化逐学生观察字典
+        // 初始化逐学生观察字典与第 2 步生成勾选（默认全选）
         this.observations = {};
+        const checked = {};
         for (const s of this.studentList) {
           this.observations[s.id] = '';
+          checked[s.id] = true;
         }
+        this.generateChecked = checked;
         if (!this.firstStudentId) {
           this.$message.warning('该班级暂无学生，请先添加学生');
         }
@@ -637,11 +1197,77 @@ const BatchReportView = {
     },
 
     changeClass() {
+      this.backToClassList();
+    },
+
+    /** 回到班级选择卡片（保留班级列表与模板设置） */
+    backToClassList() {
       this.config.class_id = null;
       this.selectedClassId = null;
+      this.batchId = null;
       this.batchResults = [];
       this.observations = {};
+      this.workflowStep = 1;
+      this.exportProgress = 0;
+      this.exportProgressText = '';
+      this.objectivesResult = null;
+      this.objectivesError = '';
+      this.writeHeaderResult = null;
       this.resetSharedContent();
+    },
+
+    /** 彻底退出工作台，回到首页 */
+    exitWorkbench() {
+      this.backToClassList();
+      if (this.Router) this.Router.navigate('dashboard');
+    },
+
+    /** 第 1 步：手动选择目录（有代码） */
+    chooseManualMode() {
+      this.dataSourceMode = 'manual';
+      this.isNoCode = false;
+    },
+
+    /** 第 1 步：纯手动填写（无代码，如机器人编程） */
+    chooseTextMode() {
+      this.dataSourceMode = 'text';
+      this.isNoCode = true;
+    },
+
+    chooseGitMode() {
+      this.dataSourceMode = 'git';
+      this.isNoCode = false;
+      if (!this.bindingInfo) {
+        this.$message.warning('该班级未绑定仓库/分支，请先到「班级管理」绑定，或改用手动选择目录/手动填写内容');
+      }
+    },
+
+    /** 第 2 步：全选 / 清空本课生成人员 */
+    selectAllGenerate(val) {
+      const checked = {};
+      for (const s of this.studentList) checked[s.id] = val;
+      this.generateChecked = checked;
+    },
+
+    /** Git 目标生成后，若知识点预览为空则自动填入（用户已填过就不覆盖） */
+    _syncKpFromObjectives() {
+      const result = this.objectivesResult;
+      if (!result || !Array.isArray(result.objectives)) return;
+      if (this.sharedContent.knowledge_points.length > 0) return;
+      this.sharedContent.knowledge_points = result.objectives
+        .slice(0, 5)
+        .map(o => String(o).replace(/[。；;，,、\s]+$/, '').slice(0, 15))
+        .filter(Boolean);
+    },
+
+    goPrevStep() {
+      if (this.workflowStep > 1) this.workflowStep -= 1;
+    },
+
+    goNextStep() {
+      if (!this.canGoNext || this.workflowStep >= 4) return;
+      this.workflowStep += 1;
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     },
 
     resetSharedContent() {
@@ -735,6 +1361,184 @@ const BatchReportView = {
       } catch (_) { /* 静默失败，不影响主流程 */ }
     },
 
+    /**
+     * 生成目标前自动对齐工作区分支：
+     * - 班级未绑定仓库/分支：无需处理；
+     * - 当前检出与绑定一致：直接继续；
+     * - 不一致（含 detached HEAD）：自动 checkout 到绑定分支后再分析；
+     * - 工作区有未提交改动：中止并提示，绝不强制覆盖用户改动。
+     * 返回 true 表示可以继续分析，false 表示已把原因写进 objectivesError。
+     */
+    async _ensureWorkspaceOnBoundBranch() {
+      const info = this.bindingInfo;
+      if (!info) return true;
+
+      let status;
+      try {
+        status = await API.classes.workspace(info.repoPath);
+        this.workspaceStatus = status;
+      } catch (e) {
+        // 读取状态失败时仍可继续分析（后端读的是绑定分支只读快照），但要提醒用户
+        this.$message.warning('无法读取工作区状态，分析仍按绑定分支快照进行：' + e.message);
+        return true;
+      }
+
+      if (status.current_branch === info.branch) return true;
+
+      const from = status.current_branch || 'detached HEAD';
+      if (status.dirty) {
+        const files = (status.changed_files || []).slice(0, 3).join('、') || '（见仓库 git status）';
+        this.objectivesError = '工作区有未提交改动（' + files + '），无法自动切换到 '
+          + info.branch + '。请先提交或撤销后再点「从提交生成目标」。';
+        this.$message.error('无法自动切换工作区：存在未提交改动');
+        return false;
+      }
+
+      this.objectivesProgressText = '工作区当前为 ' + from + '，正在自动切换到 ' + info.branch + '...';
+      try {
+        const result = await API.classes.switchWorkspace({
+          repo_path: info.repoPath,
+          branch: info.branch,
+        });
+        this.workspaceStatus = result;
+        this.writeHeaderResult = null;
+        this.$message.success('工作区已自动切换到 ' + info.branch);
+        return true;
+      } catch (e) {
+        this.objectivesError = '自动切换工作区失败（' + from + ' → ' + info.branch + '）：' + e.message;
+        this.$message.error('自动切换工作区失败，请先处理未提交改动后重试');
+        return false;
+      }
+    },
+
+    // ===== Git 提交差异 → 课程目标预览 =====
+    async generateObjectives() {
+      if (!this.config.project_folder) {
+        this.$message.warning('请先选择项目文件夹');
+        return;
+      }
+      this.showObjectivesDialog = true;
+      this.objectivesLoading = true;
+      this.objectivesProgressText = '正在检查工作区分支...';
+      this.objectivesError = '';
+      this.objectivesResult = null;
+      this.objectivesCommentDraft = '';
+      this.writeHeaderResult = null;
+      this.headerTargetFile = null;
+      this.headerCodeFiles = [];
+      this.headerFilesError = '';
+      try {
+        // 班级绑定了仓库+分支时，先把真实工作区切到绑定分支，
+        // 否则后续按推断出的课程目录写回注释/生成报告会落在不同分支的代码上。
+        const ready = await this._ensureWorkspaceOnBoundBranch();
+        if (!ready) return;
+        // 分支可能刚被切换（手动或自动）：旧目录是上一个分支推断出来的，
+        // 必须退回仓库根，否则后端会按旧目录做 path-limited 分析，读到切换前的内容。
+        const binding = this.bindingInfo;
+        if (binding) {
+          const key = binding.repoPath + '|' + binding.branch;
+          if (this.objectivesFolderKey && this.objectivesFolderKey !== key) {
+            this.config.project_folder = binding.repoPath;
+            this.$message.info('分支已变化，已从仓库根重新推断课程目录');
+          }
+        }
+        this.objectivesProgressText = '正在分析提交差异并生成目标...';
+        this.objectivesResult = await API.projects.gitObjectives({
+          folder: this.config.project_folder,
+          class_id: this.config.class_id,
+        });
+        // 若提交分析推断出了具体课程目录，把工作台也切过去，
+        // 避免后续写入注释和生成报告仍从仓库根目录读取。
+        const lessonFolder = this.objectivesResult.lesson_folder;
+        if (lessonFolder && lessonFolder !== this.config.project_folder) {
+          this.config.project_folder = lessonFolder;
+          this._autoFillCourseName(lessonFolder);
+          await this._autoUploadScreenshots(lessonFolder);
+        }
+        // 记住当前目录是依据哪个分支推断的，分支变化后需要重新推断
+        if (binding) {
+          this.objectivesFolderKey = binding.repoPath + '|' + (this.objectivesResult.branch || binding.branch);
+        }
+        // 把目标同步到第 2 步的知识点预览，用户可在生成报告前继续修改
+        this._syncKpFromObjectives();
+        this.objectivesCommentDraft = this.objectivesCommentBlock;
+        await this._loadHeaderCodeFiles();
+      } catch (e) {
+        this.objectivesError = '生成失败：' + e.message;
+      } finally {
+        this.objectivesLoading = false;
+      }
+    },
+
+    async _loadHeaderCodeFiles() {
+      this.headerFilesLoading = true;
+      this.headerFilesError = '';
+      try {
+        const result = await API.projects.listCodeFiles({ folder: this.config.project_folder });
+        this.headerCodeFiles = result.files || [];
+        if (result.error) this.headerFilesError = result.error;
+        if (result.entry_file) this.headerTargetFile = result.entry_file;
+      } catch (e) {
+        this.headerFilesError = '加载代码文件列表失败: ' + e.message;
+      } finally {
+        this.headerFilesLoading = false;
+      }
+    },
+
+    rebuildObjectivesComment() {
+      this.objectivesCommentDraft = this.objectivesCommentBlock;
+    },
+
+    async writeObjectivesToHeader() {
+      if (!this.objectivesCommentDraft.trim()) {
+        this.$message.warning('注释内容不能为空');
+        return;
+      }
+      this.headerWriting = true;
+      this.writeHeaderResult = null;
+      try {
+        const result = await API.projects.writeHeaderComment({
+          folder: this.config.project_folder,
+          comment: this.objectivesCommentDraft,
+          entry_file: this.headerTargetFile || null,
+          class_id: this.config.class_id,
+          auto_commit: true,
+        });
+        this.writeHeaderResult = result;
+        this.$message.success(
+          result.commit
+            ? '知识点注释已写入并并入上次提交（未新增提交记录）'
+            : '知识点注释已写入，但未自动提交，请查看结果提示'
+        );
+      } catch (e) {
+        this.$message.error('写入失败：' + e.message);
+      } finally {
+        this.headerWriting = false;
+      }
+    },
+
+    async copyObjectivesComment() {
+      const text = this.objectivesCommentDraft || this.objectivesCommentBlock;
+      if (!text) return;
+      try {
+        if (navigator.clipboard && window.isSecureContext) {
+          await navigator.clipboard.writeText(text);
+        } else {
+          const ta = document.createElement('textarea');
+          ta.value = text;
+          ta.style.position = 'fixed';
+          ta.style.opacity = '0';
+          document.body.appendChild(ta);
+          ta.select();
+          document.execCommand('copy');
+          document.body.removeChild(ta);
+        }
+        this.$message.success('注释已复制，可粘贴到 main.py 顶部');
+      } catch (e) {
+        this.$message.error('复制失败：' + e.message);
+      }
+    },
+
     // ===== 目录浏览器 =====
     async openDirBrowser() {
       this._dirBrowserMode = 'project';
@@ -812,7 +1616,7 @@ const BatchReportView = {
     async _autoUploadScreenshots(folderPath) {
       if (!folderPath) return;
       try {
-        const result = await API.projects.scanScreenshots({ folder: folderPath });
+        const result = await API.projects.scanScreenshots({ folder: folderPath, class_id: this.config.class_id });
         // 从 截图/ 目录扫描：{ run_screenshots, code_screenshots, homework_screenshots, other_screenshots }
         // 分别存储到数组中（不再合并成一个列表）
         this.config.run_screenshots = (result.run_screenshots || []).map(s => s.url);
@@ -888,7 +1692,7 @@ const BatchReportView = {
       }
       this.regeneratingFields = { ...this.regeneratingFields, [field]: true };
       try {
-        const meta = await API.projects.scan({ folder: this.config.project_folder });
+        const meta = await API.projects.scan({ folder: this.config.project_folder, class_id: this.config.class_id });
         const result = await API.ai.regenerate({
           project: meta,
           student_id: this.firstStudentId,
@@ -974,6 +1778,7 @@ const BatchReportView = {
           project_folder: this.isNoCode ? '' : this.config.project_folder,
           teacher_observation: this.config.teacher_observation || '',
           observations: this.observations,
+          excluded_student_ids: this.excludedStudentIds,
           create_vocabulary: this.createVocabulary,
           homework_type: this.config.homework_type || 'auto',  // PR1
           template_id: this.config.template_id,
@@ -998,6 +1803,9 @@ const BatchReportView = {
         if (this.batchId) {
           await this.loadSharedFromBatch(this.batchId);
         }
+
+        // 生成成功直接引导到「检查修改」步骤
+        if (this.workflowStep === 2) this.workflowStep = 3;
 
         if (result.success === result.total) {
           this.$message.success(`🎉 全部 ${result.total} 份报告生成成功`);
@@ -1229,33 +2037,50 @@ const BatchReportView = {
       }
       await this.autoSaveShared();
       this.exporting = true;
-      this.$message.info('开始导出报告（PDF + Word，共 ' + ids.length + ' 份）...');
+      this.exportProgress = 0;
+      this.exportProgressText = '准备导出...';
+      const total = ids.length * 2; // 每人 PDF + Word
+      let done = 0;
       let pdfOk = 0;
       let wordOk = 0;
       let failed = 0;
+      const bump = () => {
+        done += 1;
+        this.exportProgress = Math.round((done / total) * 100);
+      };
       for (const sid of ids) {
         const r = this.batchResults.find(x => x.student_id === sid);
+        const name = r ? r.student_name : String(sid);
+        this.exportProgressText = `正在导出 ${name} 的 PDF（${done + 1}/${total}）...`;
         try {
           await API.batchReports.exportPdf(this.batchId, sid, this.config.template_id, this.config.output_dir, this.config.screenshot_paths, this.config.code_screenshots, this.config.homework_screenshots, this.config.run_screenshots);
           pdfOk++;
         } catch (e) {
           failed++;
-          console.error('导出 PDF 失败:', r ? r.student_name : sid, e);
+          console.error('导出 PDF 失败:', name, e);
         }
+        bump();
+        this.exportProgressText = `正在导出 ${name} 的 Word（${done + 1}/${total}）...`;
         try {
           await API.batchReports.exportWord(this.batchId, sid, this.config.template_id, this.config.output_dir, this.config.screenshot_paths, this.config.code_screenshots, this.config.homework_screenshots, this.config.run_screenshots);
           wordOk++;
         } catch (e) {
           failed++;
-          console.error('导出 Word 失败:', r ? r.student_name : sid, e);
+          console.error('导出 Word 失败:', name, e);
         }
-      }
-      if (failed === 0) {
-        this.$message.success(`已完成 ${ids.length} 份报告导出（PDF ${pdfOk} 份 + Word ${wordOk} 份）`);
-      } else {
-        this.$message.warning(`导出完成：PDF ${pdfOk} 份，Word ${wordOk} 份，失败 ${failed} 项`);
+        bump();
       }
       this.exporting = false;
+      if (failed === 0) {
+        this.exportProgress = 100;
+        this.exportProgressText = '导出完成，即将返回班级列表...';
+        this.$message.success(`已完成 ${ids.length} 份报告导出（PDF ${pdfOk} 份 + Word ${wordOk} 份）`);
+        // 全部成功后自动回退到班级列表，留一点时间看到 100% 进度
+        await new Promise(resolve => setTimeout(resolve, 900));
+        this.backToClassList();
+      } else {
+        this.$message.warning(`导出完成：PDF ${pdfOk} 份，Word ${wordOk} 份，失败 ${failed} 项；请检查后重试`);
+      }
     },
 
     // ===== 按勾选导出：勾选状态管理 =====
@@ -1337,6 +2162,7 @@ const BatchReportView = {
         this.config.course_description = batch.course_description || '';
         this.config.project_folder = batch.project_folder || '';
         this.isNoCode = !batch.project_folder && !!batch.course_description;
+        this.dataSourceMode = this.isNoCode ? 'text' : 'manual';
         this.config.template_id = batch.template_id || 'classic';
         this.config.teacher_observation = batch.teacher_observation || '';
         this.batchId = batch.id;

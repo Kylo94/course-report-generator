@@ -7,7 +7,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.models import Class
-from backend.schemas.klass import ClassCreate, ClassUpdate
+from backend.schemas.klass import ClassCreate, ClassUpdate, validate_binding_pair
 from backend.utils.logger import get_logger
 
 log = get_logger(__name__)
@@ -54,6 +54,11 @@ async def update_class(
     """更新班级。"""
     klass = await get_class(session, class_id)
     update_data = data.model_dump(exclude_unset=True)
+    # 局部更新时按合并后的值校验，允许只改分支或只清空绑定
+    validate_binding_pair(
+        update_data.get("repo_path", klass.repo_path),
+        update_data.get("branch", klass.branch),
+    )
     for key, value in update_data.items():
         setattr(klass, key, value)
     await session.commit()

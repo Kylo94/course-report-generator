@@ -764,6 +764,7 @@ async def batch_generate_reports(
     from backend.schemas.project import ProjectMetaSchema
     from backend.schemas.student import StudentRead
     from backend.services.ai_orchestrator import AIOrchestrator
+    from backend.services.git_binding import GitBindingError, resolve_class_folder
 
     # 1. 获取班级
     klass = await session.get(ClassModel, body.class_id)
@@ -785,9 +786,19 @@ async def batch_generate_reports(
     if excluded:
         log.info("已排除 %d 名未到课学生: %s", len(excluded), excluded)
 
-    # 3. 构建 ProjectMeta
+    # 3. 构建 ProjectMeta（班级绑定仓库+分支时，从只读快照读取）
     project_meta: ProjectMetaSchema | None = None
     scan_error: str | None = None
+    resolved_folder = body.project_folder
+    source_branch: str | None = None
+    if body.project_folder and klass.repo_path and klass.branch:
+        try:
+            resolved = resolve_class_folder(klass, body.project_folder)
+            resolved_folder = resolved.folder
+            source_branch = resolved.branch
+        except GitBindingError as e:
+            raise HTTPException(status_code=400, detail=str(e)) from e
+
     if body.is_no_code:
         log.info("纯图文模式: 使用 stub project meta")
         project_meta = ProjectMetaSchema.no_code_stub(body.course_topic)
@@ -795,9 +806,9 @@ async def batch_generate_reports(
         from backend.schemas.project import FileInfoSchema, PyStructureSchema
         from backend.services import code_analyzer
         try:
-            meta = code_analyzer.analyze_project(body.project_folder)
+            meta = code_analyzer.analyze_project(resolved_folder)
             project_meta = ProjectMetaSchema(
-                folder=meta.folder,
+                folder=body.project_folder,
                 entry_file=meta.entry_file,
                 project_type=meta.project_type,
                 language=meta.language,
@@ -960,6 +971,20 @@ async def batch_generate_reports(
 
     # 创建 BatchReport
     batch_id = None
+    ai_meta_payload = shared.get("code_analysis")
+    if source_branch:
+        if isinstance(ai_meta_payload, dict):
+            ai_meta_payload = {
+                **ai_meta_payload,
+                "source_repo": klass.repo_path,
+                "source_branch": source_branch,
+            }
+        else:
+            ai_meta_payload = {
+                "source_repo": klass.repo_path,
+                "source_branch": source_branch,
+                "code_analysis": ai_meta_payload,
+            }
     try:
         batch_data = {
             "class_id": body.class_id,
@@ -982,7 +1007,7 @@ async def batch_generate_reports(
             "logo_config": json.dumps(_resolve_logo_config(body.template_id), ensure_ascii=False),
             "teacher_observation": body.teacher_observation or "",
             "observations": json.dumps(body.observations or {}, ensure_ascii=False),
-            "ai_meta": json.dumps(shared.get("code_analysis"), ensure_ascii=False) if shared.get("code_analysis") else None,
+            "ai_meta": json.dumps(ai_meta_payload, ensure_ascii=False) if ai_meta_payload else None,
             "status": "draft",
         }
         batch = await batch_svc.create_batch_report(session, batch_data)

@@ -85,6 +85,10 @@ class ReportConfig(BaseModel):
     asset_dir: str = "./data/assets"
     custom_output_dir: str = ""
     default_project_dir: str = ""
+    # 班级可绑定的课程仓库搜索根目录（支持 ~；向下扫描两层）
+    course_repo_roots: list[str] = Field(
+        default_factory=lambda: ["~/Documents/Workspace/WaliCode"]
+    )
 
 
 class DraftConfig(BaseModel):
@@ -293,6 +297,8 @@ def _coerce_env_value(raw: str, annotation: Any) -> Any:
         return float(raw)
     if str(annotation).startswith("dict"):
         return json.loads(raw)
+    if str(annotation).startswith("list"):
+        return [item.strip() for item in raw.split(",") if item.strip()]
     return raw
 
 

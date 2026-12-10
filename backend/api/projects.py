@@ -1,22 +1,44 @@
 """项目扫描 API 路由。"""
 from __future__ import annotations
 
+import re as _re
 import shutil
 import uuid
 from pathlib import Path
 
-import re as _re
-
-from fastapi import APIRouter, Body, HTTPException
+from fastapi import APIRouter, Body, Depends, HTTPException
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.config import get_settings
+from backend.db import get_session
+from backend.models import Class
 from backend.schemas.project import (
+    CommitInfoSchema,
+    FileChangeSchema,
     FileInfoSchema,
+    GitObjectivesRequest,
+    GitObjectivesResponse,
+    HeaderCommitSchema,
     ProjectMetaSchema,
     ProjectScanRequest,
     PyStructureSchema,
+    WriteHeaderCommentRequest,
+    WriteHeaderCommentResponse,
 )
 from backend.services import code_analyzer
+from backend.services.code_header import CodeHeaderError, write_header_comment
+from backend.services.course_objectives import generate_course_objectives
+from backend.services.git_binding import (
+    GitBindingError,
+    ResolvedFolder,
+    amend_file_commit,
+    current_branch,
+    relative_path,
+    repo_root,
+    repo_root_of,
+    resolve_class_folder,
+)
+from backend.services.git_lesson import GitLessonError, extract_lesson_diff
 from backend.utils.logger import get_logger
 
 log = get_logger(__name__)
@@ -25,6 +47,22 @@ router = APIRouter(prefix="/api/projects", tags=["projects"])
 
 # 常用项目起始目录
 _DEFAULT_BROWSER_ROOTS = ["~", "~/Desktop", "~/Documents"]
+
+
+async def _resolve_folder(
+    folder: str, class_id: int | None, session: AsyncSession
+) -> ResolvedFolder:
+    """若班级绑定了仓库+分支，解析为只读快照路径。"""
+    original = str(Path(folder).expanduser().resolve()) if folder else folder
+    if not class_id:
+        return ResolvedFolder(folder=original, original_folder=original)
+    klass = await session.get(Class, class_id)
+    if klass is None:
+        raise HTTPException(status_code=404, detail="班级不存在")
+    try:
+        return resolve_class_folder(klass, folder)
+    except GitBindingError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
 
 
 @router.post(
@@ -97,7 +135,9 @@ async def list_directory(
     response_model=ProjectMetaSchema,
     summary="扫描代码项目文件夹（Python / C / C++）",
 )
-async def scan_project(req: ProjectScanRequest) -> ProjectMetaSchema:
+async def scan_project(
+    req: ProjectScanRequest, session: AsyncSession = Depends(get_session)
+) -> ProjectMetaSchema:
     """
     扫描指定路径下的 Python / C / C++ 项目，返回：
     - 启动文件
@@ -108,17 +148,18 @@ async def scan_project(req: ProjectScanRequest) -> ProjectMetaSchema:
     - 全部 import / #include 列表
     - 警告（如未找到课程主题）
     """
+    resolved = await _resolve_folder(req.folder, req.class_id, session)
     try:
-        meta = code_analyzer.analyze_project(req.folder)
+        meta = code_analyzer.analyze_project(resolved.folder)
     except FileNotFoundError as e:
-        raise HTTPException(status_code=404, detail=str(e))
+        raise HTTPException(status_code=404, detail=str(e)) from e
     except NotADirectoryError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+        raise HTTPException(status_code=400, detail=str(e)) from e
     except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+        raise HTTPException(status_code=400, detail=str(e)) from e
 
     return ProjectMetaSchema(
-        folder=meta.folder,
+        folder=resolved.original_folder,
         entry_file=meta.entry_file,
         project_type=meta.project_type,
         language=meta.language,
@@ -155,6 +196,7 @@ async def scan_project(req: ProjectScanRequest) -> ProjectMetaSchema:
 )
 async def scan_save_screenshots(
     body: dict = Body(default={"folder": ""}),
+    session: AsyncSession = Depends(get_session),
 ) -> dict:
     """扫描项目文件夹下的 截图/ 目录，查找图片文件，
     自动将其复制到截图目录，返回 URL 路径列表供前端直接使用。
@@ -176,7 +218,8 @@ async def scan_save_screenshots(
     if not folder:
         return {"run_screenshots": [], "code_screenshots": [], "homework_screenshots": [], "other_screenshots": []}
 
-    target = Path(folder).expanduser().resolve()
+    resolved = await _resolve_folder(folder, body.get("class_id"), session)
+    target = Path(resolved.folder).expanduser().resolve()
     if not target.exists() or not target.is_dir():
         return {"run_screenshots": [], "code_screenshots": [], "homework_screenshots": [], "other_screenshots": []}
 
@@ -232,3 +275,187 @@ async def scan_save_screenshots(
         "homework_screenshots": homework_imgs,
         "other_screenshots": other_imgs,
     }
+
+
+def _commit_schema(commit) -> CommitInfoSchema:
+    return CommitInfoSchema(
+        sha=commit.sha,
+        short_sha=commit.short_sha,
+        message=commit.message,
+        date=commit.date,
+        author=commit.author,
+    )
+
+
+@router.post(
+    "/git-objectives",
+    response_model=GitObjectivesResponse,
+    summary="根据文件夹 Git 提交差异生成课程目标预览（不写文件）",
+)
+async def git_objectives(
+    req: GitObjectivesRequest, session: AsyncSession = Depends(get_session)
+) -> GitObjectivesResponse:
+    """分析选中文件夹最近两次有效提交的新增代码，生成课程目标预览。"""
+    folder = req.folder
+    try:
+        resolved = await _resolve_folder(folder, req.class_id, session)
+    except HTTPException as exc:
+        # 切换分支后，旧分支推断出的目录可能已不存在；退回绑定仓库根重新分析。
+        if exc.status_code != 400 or not req.class_id:
+            raise
+        klass = await session.get(Class, req.class_id)
+        if klass is None or not getattr(klass, "repo_path", None):
+            raise
+        folder = str(klass.repo_path)
+        log.info(
+            "课程目录在绑定分支不可用，退回仓库根: class=%s folder=%s reason=%s",
+            req.class_id, req.folder, exc.detail,
+        )
+        resolved = await _resolve_folder(folder, req.class_id, session)
+
+    # 目录可能属于切换前的另一个仓库；按当前绑定仓库根重新推断。
+    if resolved.repo_path:
+        try:
+            relative_path(Path(resolved.repo_path), folder)
+        except GitBindingError:
+            folder = str(resolved.repo_path)
+
+    try:
+        diff = extract_lesson_diff(
+            folder,
+            branch=resolved.branch,
+            repo=resolved.repo_path,
+        )
+    except FileNotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+    except NotADirectoryError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    except (GitLessonError, GitBindingError) as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+
+    try:
+        generated = await generate_course_objectives(diff)
+    except Exception as e:
+        log.exception("课程目标生成失败: folder=%s", req.folder)
+        raise HTTPException(status_code=502, detail=f"AI 生成课程目标失败: {e}") from e
+
+    return GitObjectivesResponse(
+        **generated,
+        branch=diff.branch,
+        last_commit=_commit_schema(diff.last_commit),
+        previous_commit=(
+            _commit_schema(diff.previous_commit) if diff.previous_commit else None
+        ),
+        skipped_commits=[_commit_schema(c) for c in diff.skipped_commits],
+        changed_files=[
+            FileChangeSchema(
+                path=f.path, status=f.status, added_lines=len(f.added_lines)
+            )
+            for f in diff.files
+            if f.status != "D"
+        ],
+        added_line_count=diff.added_line_count,
+        lesson_folder=(
+            str((Path(diff.repo_root) / diff.lesson_folder).resolve())
+            if diff.lesson_folder else None
+        ),
+        lesson_folder_exists=bool(
+            diff.lesson_folder
+            and (Path(diff.repo_root) / diff.lesson_folder).is_dir()
+        ),
+        warnings=diff.warnings,
+    )
+
+
+@router.post(
+    "/list-code-files",
+    response_model=dict,
+    summary="列出文件夹内可写入头部的代码文件",
+)
+async def list_code_files(body: dict = Body(default={"folder": ""})) -> dict:
+    """列出真实工作区文件夹中的代码文件，供写入目标下拉框使用。"""
+    folder = (body.get("folder") or "").strip()
+    if not folder:
+        return {"files": [], "entry_file": None, "error": None}
+    target = Path(folder).expanduser().resolve()
+    if not target.exists() or not target.is_dir():
+        return {"files": [], "entry_file": None, "error": "文件夹不存在"}
+    try:
+        meta = code_analyzer.analyze_project(target)
+    except (ValueError, OSError) as e:
+        return {"files": [], "entry_file": None, "error": str(e)}
+    files = [f.path for f in meta.all_files if f.is_code]
+    return {"files": files, "entry_file": meta.entry_file, "error": None}
+
+
+@router.post(
+    "/write-header-comment",
+    response_model=WriteHeaderCommentResponse,
+    summary="把编辑后的知识点注释写入代码文件头部（替换已有头部注释）",
+)
+async def write_header_comment_api(
+    req: WriteHeaderCommentRequest,
+    session: AsyncSession = Depends(get_session),
+) -> WriteHeaderCommentResponse:
+    """把用户手动修改后的课程目标注释写入入口文件顶部。
+
+    写入目标是用户选择的**真实工作区文件**（不是 Git 只读快照），
+    因为写回后可被提交到对应班级分支。若班级绑定了分支，而当前 checkout
+    的分支不同，会附带一条提示，避免写错分支。
+    """
+    warning: str | None = None
+    bound_repo: str | None = None
+    if req.class_id:
+        klass = await session.get(Class, req.class_id)
+        if klass is None:
+            raise HTTPException(status_code=404, detail="班级不存在")
+        repo = getattr(klass, "repo_path", None)
+        bound = getattr(klass, "branch", None)
+        bound_repo = repo
+        if repo and bound:
+            try:
+                checked_out = current_branch(repo_root(repo))
+                if checked_out and checked_out != bound:
+                    warning = (
+                        f"班级绑定分支为 {bound}，但仓库当前检出的是 {checked_out}；"
+                        "本次写入作用于当前工作区文件，请确认后再提交。"
+                    )
+            except GitBindingError as e:
+                warning = f"无法校验当前分支: {e}"
+
+    try:
+        result = write_header_comment(req.folder, req.comment, req.entry_file)
+    except CodeHeaderError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    except OSError as e:
+        log.exception("写入代码头部失败: folder=%s", req.folder)
+        raise HTTPException(status_code=500, detail=f"写入失败: {e}") from e
+
+    # 写入成功后自动把改动并入上次提交（amend），不新增提交记录。
+    # 文件已经落盘，所以提交失败只作为 warning 返回，不把这当成写入失败。
+    commit: HeaderCommitSchema | None = None
+    if req.auto_commit:
+        # result.file 是相对课程文件夹的路径（如 main.py），必须拼回 req.folder，
+        # 不能按当前工作目录解析，否则会误提交服务进程所在仓库的文件。
+        written = (Path(req.folder).expanduser().resolve() / result.file).resolve()
+        try:
+            if not written.is_file():
+                raise GitBindingError(f"写入后的文件不存在: {written}")
+            repo_for_commit = bound_repo or str(repo_root_of(written))
+            amended = amend_file_commit(repo_for_commit, written)
+            commit = HeaderCommitSchema(
+                previous_sha=amended.previous_sha,
+                new_sha=amended.new_sha,
+                message=amended.message,
+                branch=amended.branch,
+                needs_force_push=amended.needs_force_push,
+                warning=(
+                    "上次提交已推送到远端；amend 后本地与远端分叉，需要手动 "
+                    "git push --force-with-lease 同步。本工具不会自动推送。"
+                    if amended.needs_force_push else None
+                ),
+            )
+        except GitBindingError as e:
+            warning = (warning + "；" if warning else "") + f"自动提交失败（文件已写入）：{e}"
+
+    return WriteHeaderCommentResponse(**vars(result), warning=warning, commit=commit)

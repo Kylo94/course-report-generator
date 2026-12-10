@@ -128,6 +128,18 @@ async def _migrate_schema() -> None:
                 sa.text("ALTER TABLE classes ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0")
             )
 
+        # 班级绑定课程仓库 + 分支（用于按分支读取课程数据）
+        if not await conn.run_sync(_has_column, "classes", "repo_path"):
+            _log.info("迁移数据库: 添加 classes.repo_path 列")
+            await conn.execute(
+                sa.text("ALTER TABLE classes ADD COLUMN repo_path VARCHAR(512)")
+            )
+        if not await conn.run_sync(_has_column, "classes", "branch"):
+            _log.info("迁移数据库: 添加 classes.branch 列")
+            await conn.execute(
+                sa.text("ALTER TABLE classes ADD COLUMN branch VARCHAR(128)")
+            )
+
         # 检查 batch_reports 是否已有 course_description 列
         if not await conn.run_sync(_has_column, "batch_reports", "course_description"):
             _log.info("迁移数据库: 添加 batch_reports.course_description 列")

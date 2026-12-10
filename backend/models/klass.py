@@ -21,6 +21,8 @@ class Class(Base):
     - name: 班级名（如"周三下午少儿编程班"）
     - schedule_day: 上课日（如"周三"）
     - schedule_time: 上课时间（如"15:00-17:00"）
+    - repo_path: 绑定的课程 Git 仓库绝对路径（与 branch 同时设置）
+    - branch: 绑定的分支名（与 repo_path 同时设置）
     """
     __tablename__ = "classes"
 
@@ -28,6 +30,8 @@ class Class(Base):
     name: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
     schedule_day: Mapped[str | None] = mapped_column(String(16), nullable=True)
     schedule_time: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    repo_path: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    branch: Mapped[str | None] = mapped_column(String(128), nullable=True)
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime, server_default=func.now(), nullable=False

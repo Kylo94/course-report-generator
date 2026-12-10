@@ -16,6 +16,10 @@ services:
     container_name: course-report
     restart: unless-stopped
 
+    # 容器内 HOME=/root，班级绑定功能需要按宿主机绝对路径发现课程仓库
+    environment:
+      CRG_COURSE_REPO_ROOTS: /Users/kylo/Documents/Workspace/WaliCode
+
     ports:
       - "8765:8765"
 

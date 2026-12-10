@@ -20,6 +20,10 @@ services:
     container_name: course-report
     restart: unless-stopped
 
+    # 容器内 HOME=/root，班级绑定功能需要按宿主机绝对路径发现课程仓库
+    environment:
+      CRG_COURSE_REPO_ROOTS: /Users/kylo/Documents/Workspace/WaliCode
+
     # 只发布宿主机 8765 端口（局域网访问 kylo.local:8765 / 手机/同事访问）
     # 不再提供 8767 入口，避免浏览器打开两个不同 origin 看到不同缓存状态。
     # 第一次启用 8765 时，macOS 可能弹防火墙授权，务必点"允许"。

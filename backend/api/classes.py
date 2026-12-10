@@ -13,9 +13,17 @@ from backend.schemas.klass import (
     ClassRead,
     ClassReorderRequest,
     ClassUpdate,
+    WorkspaceSwitchRequest,
 )
 from backend.services import classes as class_svc
 from backend.services.classes import ClassNotFoundError
+from backend.services.git_binding import (
+    GitBindingError,
+    discover_repos,
+    list_branches,
+    switch_branch,
+    workspace_status,
+)
 
 router = APIRouter(prefix="/api/classes", tags=["classes"])
 
@@ -42,6 +50,54 @@ async def list_classes(session: AsyncSession = Depends(get_session)) -> ClassLis
     return ClassList(items=reads, total=total)
 
 
+@router.get("/repos", summary="发现可绑定的课程仓库及其分支")
+async def list_repos() -> dict:
+    """扫描配置的课程目录，返回 Git 仓库列表和各自分支。
+
+    班级绑定的是「仓库 + 分支」，Python / C++ 项目里同名分支不会混淆。
+    """
+    items = discover_repos()
+    return {"items": [repo.__dict__ for repo in items], "total": len(items)}
+
+
+@router.get("/repo-branches", summary="列出指定仓库的分支")
+async def list_repo_branches(path: str) -> dict:
+    """给前端在选择仓库后刷新分支下拉框。"""
+    try:
+        return {"branches": list_branches(path)}
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+
+
+@router.get("/workspace", summary="查看课程仓库当前检出的分支与未提交改动")
+async def get_workspace_status(path: str) -> dict:
+    """给工作台展示「绑定分支 vs 实际工作区分支」。"""
+    try:
+        return workspace_status(path).__dict__
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+
+
+@router.post("/workspace/switch", summary="切换课程仓库当前检出的分支")
+async def switch_workspace(data: WorkspaceSwitchRequest) -> dict:
+    """切换真实工作区分支，用于把注释写到绑定分支上。
+
+    工作区有未提交改动、目标分支不存在时拒绝切换。
+    """
+    try:
+        before = workspace_status(data.repo_path)
+        after = switch_branch(data.repo_path, data.branch)
+    except GitBindingError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    return {
+        **after.__dict__,
+        "previous_branch": before.current_branch,
+        "switched": before.current_branch != after.current_branch,
+    }
+
+
 @router.get("/{class_id}", response_model=ClassRead, summary="班级详情")
 async def get_class(
     class_id: int, session: AsyncSession = Depends(get_session)
@@ -49,7 +105,7 @@ async def get_class(
     try:
         klass = await class_svc.get_class(session, class_id)
     except ClassNotFoundError as e:
-        raise HTTPException(status_code=404, detail=str(e))
+        raise HTTPException(status_code=404, detail=str(e)) from e
     return await _to_read(session, klass)
 
 
@@ -76,7 +132,9 @@ async def update_class(
     try:
         klass = await class_svc.update_class(session, class_id, data)
     except ClassNotFoundError as e:
-        raise HTTPException(status_code=404, detail=str(e))
+        raise HTTPException(status_code=404, detail=str(e)) from e
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
     return await _to_read(session, klass)
 
 
@@ -91,7 +149,7 @@ async def delete_class(
     try:
         await class_svc.delete_class(session, class_id)
     except ClassNotFoundError as e:
-        raise HTTPException(status_code=404, detail=str(e))
+        raise HTTPException(status_code=404, detail=str(e)) from e
 
 
 async def _to_read(session: AsyncSession, klass: Class) -> ClassRead:
@@ -106,6 +164,8 @@ async def _to_read(session: AsyncSession, klass: Class) -> ClassRead:
         sort_order=klass.sort_order,
         schedule_day=klass.schedule_day,
         schedule_time=klass.schedule_time,
+        repo_path=klass.repo_path,
+        branch=klass.branch,
         student_count=student_count,
         created_at=klass.created_at,
         updated_at=klass.updated_at,

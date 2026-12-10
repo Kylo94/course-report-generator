@@ -164,6 +164,10 @@ const API = {
     update(id, data) { return API.patch(`/api/classes/${id}`, data); },
     delete(id) { return API.delete(`/api/classes/${id}`); },
     reorder(orders) { return API.patch('/api/classes/reorder', { orders }); },
+    repos() { return API.get('/api/classes/repos'); },
+    repoBranches(path) { return API.get('/api/classes/repo-branches?path=' + encodeURIComponent(path)); },
+    workspace(path) { return API.get('/api/classes/workspace?path=' + encodeURIComponent(path)); },
+    switchWorkspace(data) { return API.post('/api/classes/workspace/switch', data); },
   },
 
   // =====================
@@ -183,6 +187,9 @@ const API = {
     scan(data) { return API.post('/api/projects/scan', data); },
     listDir(data) { return API.post('/api/projects/list-dir', data); },
     scanScreenshots(data) { return API.post('/api/projects/scan-screenshots', data); },
+    gitObjectives(data) { return API.post('/api/projects/git-objectives', data); },
+    listCodeFiles(data) { return API.post('/api/projects/list-code-files', data); },
+    writeHeaderComment(data) { return API.post('/api/projects/write-header-comment', data); },
   },
 
   // =====================

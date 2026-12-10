@@ -22,6 +22,9 @@ report:
   output_dir: ./data/reports
   screenshot_dir: ./data/screenshots
   asset_dir: ./data/assets
+  # 班级可绑定的课程仓库搜索根目录（支持 ~，向下扫描两层）
+  course_repo_roots:
+    - ~/Documents/Workspace/WaliCode
 
 # 草稿
 draft:

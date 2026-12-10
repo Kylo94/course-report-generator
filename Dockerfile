@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1.7
 # ===================================================================
 # 课程报告生成工具 — Docker 镜像
 # ===================================================================
@@ -49,6 +50,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libasound2t64 \
     libatspi2.0-0t64 \
     fontconfig \
+    git \
     && rm -rf /var/lib/apt/lists/*
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -61,25 +63,32 @@ RUN fc-cache -fv
 # ------------------------------------------------------------------
 # Python 依赖（只依赖 pyproject.toml + uv.lock，不依赖业务代码）
 # ------------------------------------------------------------------
-# 先复制依赖清单。README.md 是 pyproject.toml 的 readme 字段需要的。
-COPY pyproject.toml uv.lock README.md ./
+# 只复制依赖清单。pyproject.toml 的 readme 字段只要求文件存在，
+# 因此用占位文件代替真实 README：README 改动不再使依赖层与浏览器层失效。
+COPY pyproject.toml uv.lock ./
+RUN touch README.md
 
 # 只安装第三方依赖，不安装本项目；这一层只在依赖变化时重建。
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --no-dev --no-install-project
 
 # Playwright 只安装 headless shell（PDF 渲染只需要它），体积约为完整 Chromium 的 1/3。
-# 加入 3 次重试与更长下载超时，避免网络抖动导致整次 build 失败。
+# 下载目录用 BuildKit cache mount 跨构建复用：重新 build 时不再重新下载浏览器。
+# 注意：cache mount 内容不会进入镜像层，因此安装后必须复制到 /opt/ms-playwright。
 ENV PLAYWRIGHT_DOWNLOAD_CONNECTION_TIMEOUT=120000
-RUN set -e; \
+RUN --mount=type=cache,target=/root/.cache/ms-playwright,sharing=locked \
+    set -e; \
     for i in 1 2 3; do \
         if .venv/bin/python -m playwright install --only-shell chromium --no-progress; then \
-            exit 0; \
+            break; \
         fi; \
         echo "Playwright install failed, retry $i/3 ..."; \
         sleep 5; \
+        if [ "$i" = "3" ]; then exit 1; fi; \
     done; \
-    exit 1
+    rm -rf /opt/ms-playwright; \
+    cp -a /root/.cache/ms-playwright /opt/ms-playwright
+ENV PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright
 
 # ------------------------------------------------------------------
 # 应用代码
