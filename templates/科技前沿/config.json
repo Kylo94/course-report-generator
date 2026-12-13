@@ -9,19 +9,19 @@
     "font_body": "PingFang SC",
     "font_size_title": 26,
     "font_size_body": 11,
-    "page_margin_top": 23,
-    "page_margin_right": 16,
-    "page_margin_bottom": 16,
-    "page_margin_left": 23,
+    "page_margin_top": 42,
+    "page_margin_right": 32,
+    "page_margin_bottom": 40,
+    "page_margin_left": 32,
     "background_color": "#FFFFFF",
     "background_image": "/api/assets/bg1.png"
   },
   "logo_config": {
     "enabled": true,
     "position": "top-right",
-    "size": 40,
+    "size": 36,
     "show_on_all_pages": true,
-    "margin": 20
+    "margin": 10
   },
   "page_size": "A4",
   "logo_data_uri": "/api/assets/logo.png",

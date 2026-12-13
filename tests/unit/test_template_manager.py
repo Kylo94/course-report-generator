@@ -466,3 +466,67 @@ class TestPythonBuiltinTemplate:
         html = render_template_preview("python")
         assert 'alt="Logo"' not in html
         assert "python-frame" in html or "data:image/png;base64" in html
+
+
+# =========================
+# 其余内置模板：A4 边框安全区 + 独立 Logo
+# =========================
+
+# template_id -> (背景图文件名, 顶部最小边距, 左右最小边距, 底部最小边距)
+_FRAME_SAFE_MARGINS = {
+    "classic": ("bg4.png", 40, 30, 28),
+    "academic": ("bg2.png", 40, 30, 30),
+    "cartoon": ("bg3.png", 44, 30, 32),
+    "科技前沿": ("bg1.png", 40, 30, 38),
+    "minimal": (None, 38, 26, 26),
+}
+
+
+class TestBuiltinTemplateFrames:
+    """除 python 外的内置模板：A4 背景图、内容避开边框、Logo 独立叠加。"""
+
+    @pytest.mark.parametrize("template_id,spec", list(_FRAME_SAFE_MARGINS.items()))
+    def test_safe_margins(self, template_id: str, spec: tuple) -> None:
+        _asset, top_min, side_min, bottom_min = spec
+        theme = _read_config(template_id, custom=False)["theme"]
+        assert theme["page_margin_top"] >= top_min
+        assert theme["page_margin_left"] >= side_min
+        assert theme["page_margin_right"] >= side_min
+        assert theme["page_margin_bottom"] >= bottom_min
+
+    @pytest.mark.parametrize("template_id,spec", list(_FRAME_SAFE_MARGINS.items()))
+    def test_logo_is_independent_and_clear_of_content(self, template_id: str, spec: tuple) -> None:
+        cfg = _read_config(template_id, custom=False)
+        logo = cfg["logo_config"]
+        assert logo["enabled"] is True
+        assert cfg.get("logo_data_uri", "").startswith("/api/assets/")
+
+        # 页面顶部边距必须给 Logo 留出完整高度 + 至少 5mm 间隙
+        # logo.png 为 1227x709，按宽度渲染后高度 = width / 1.7306
+        logo_height = logo["size"] / (1227 / 709)
+        assert cfg["theme"]["page_margin_top"] - (logo["margin"] + logo_height) >= 5
+
+        html = render_template_preview(template_id)
+        assert 'alt="Logo"' in html
+
+    @pytest.mark.parametrize("template_id,spec", [
+        (k, v) for k, v in _FRAME_SAFE_MARGINS.items() if v[0]
+    ])
+    def test_background_image_is_a4(self, template_id: str, spec: tuple) -> None:
+        from PIL import Image
+
+        asset, _top, _side, _bottom = spec
+        img_path = Path(__file__).resolve().parents[2] / "static" / "assets" / asset
+        with Image.open(img_path) as im:
+            assert im.size == (1240, 1754)
+            assert abs(im.width / im.height - 210 / 297) < 0.001
+
+    def test_academic_has_no_duplicate_css_frame(self) -> None:
+        css = (TEMPLATES_DIR / "academic" / "style.css").read_text("utf-8")
+        assert ".page::before" not in css
+        assert ".page::after" not in css
+
+    def test_minimal_frame_keeps_safe_inset(self) -> None:
+        css = (TEMPLATES_DIR / "minimal" / "style.css").read_text("utf-8")
+        assert "inset: 10mm" in css
+        assert "top: 10mm" in css

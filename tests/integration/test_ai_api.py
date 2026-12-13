@@ -15,7 +15,7 @@ pytestmark = pytest.mark.asyncio
 # Mock Provider 全局 patch
 # =========================
 def _make_mock_runnable_factory(scripts: dict[str, str]):
-    """创建一个能根据 prompt 返回不同响应的 Provider 工厂。"""
+    """根据当前轮 prompt 关键词返回响应的 Provider 工厂。"""
     from backend.config import LLMConfig
     from backend.llm.base import LLMProvider
 
@@ -27,22 +27,27 @@ def _make_mock_runnable_factory(scripts: dict[str, str]):
                 temperature={
                     "knowledge_points": 0.3,
                     "content_summary": 0.5,
-                    "homework": 0.5,
+                    "homework_vocab": 0.5,
                     "evaluation": 0.9,
                 },
             )
             super().__init__(cfg)
             self.name = "mock"
+            self._state = {"calls": []}
+            self._model = None
 
         def get_chat_model(self, temperature: float = 0.5):
-            def _fn(payload: Any) -> AIMessage:
-                text = str(payload)
-                for keyword, response in scripts.items():
-                    if keyword in text:
-                        return AIMessage(content=response)
-                return AIMessage(content="{}")
+            if self._model is None:
+                async def _fn(messages: Any) -> AIMessage:
+                    self._state["calls"].append(messages)
+                    last = messages[-1].content if messages else ""
+                    for keyword, response in scripts.items():
+                        if keyword in last:
+                            return AIMessage(content=response)
+                    return AIMessage(content="{}")
 
-            return RunnableLambda(_fn)
+                self._model = RunnableLambda(_fn)
+            return self._model
 
         def test_connection(self):
             return True, ""
@@ -57,23 +62,27 @@ def mock_ai(monkeypatch: pytest.MonkeyPatch):
     from backend.llm import base
     from backend.services import ai_orchestrator
 
+    read_code_ok = json.dumps({
+        "course_topic": "测试课",
+        "main_objectives": ["理解 print 与 if"],
+        "key_functions": [],
+        "python_techniques": ["条件判断"],
+    }, ensure_ascii=False)
     scripts = {
-        "学生能力提升": json.dumps(
+        "请仔细阅读以下项目代码": read_code_ok,
+        "基于你刚才阅读的代码，生成恰好 5 个本节课的知识点": json.dumps(
             ["print 使用", "if 分支"], ensure_ascii=False
         ),
-        "为家长写一段课程内容概述": json.dumps({
+        "基于你阅读的代码和以下知识点，生成课程内容概述": json.dumps({
             "content_items": [
                 {"kp": "print", "text": "x" * 70},
                 {"kp": "if", "text": "y" * 70},
             ],
             "ability_improvement": "逻辑思维提升",
         }, ensure_ascii=False),
-        "为该学生写": "小明今天在实现 print 函数时，能跟随老师的节奏...",
-        "课后作业": json.dumps({
+        "生成 1 道课后作业和英文单词": json.dumps({
             "homework": {
-                "goal": "练习 if",
-                "hints": ["提示1", "提示2"],
-                "criteria": ["能运行", "结果正确"],
+                "questions": [{"goal": "练习 if", "hint": "想想判断语句"}]
             },
             "vocabulary": {
                 "word": "Branch",
@@ -82,6 +91,7 @@ def mock_ai(monkeypatch: pytest.MonkeyPatch):
                 "example": "if branch:",
             },
         }, ensure_ascii=False),
+        "为该学生写学习评价": "小明今天在实现 print 函数时，能跟随老师的节奏...",
     }
     factory = _make_mock_runnable_factory(scripts)
 

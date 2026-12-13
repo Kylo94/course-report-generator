@@ -24,23 +24,26 @@ from backend.services.ai_orchestrator import (
 
 
 # =========================
-# Scripted Mock Provider
+# Scripted Mock Provider（v3 顺序响应）
 # =========================
-def _make_scripted_runnable(scripts: dict[str, str]) -> RunnableLambda:
-    """
-    创建一个 Runnable Lambda，根据输入内容的关键字返回不同响应。
+_READ_CODE_OK = json.dumps({
+    "course_topic": "测试课",
+    "main_objectives": ["理解 print 与 if"],
+    "key_functions": [],
+    "python_techniques": ["条件判断"],
+}, ensure_ascii=False)
 
-    输入通常是 ChatPromptValue（含 str 形式），转换为字符串后做关键字匹配。
-    """
-    state = {"calls": []}
+_KP_TWO = json.dumps(["print 使用", "if 分支"], ensure_ascii=False)
 
-    def _fn(payload: Any) -> AIMessage:
-        state["calls"].append(payload)
-        text = str(payload)
-        for keyword, response in scripts.items():
-            if keyword in text:
-                return AIMessage(content=response)
-        return AIMessage(content="{}")
+
+def _make_scripted_runnable(responses: list[str]) -> RunnableLambda:
+    """按调用顺序返回响应；对话式编排的每一轮共用同一队列。"""
+    state = {"responses": list(responses), "calls": []}
+
+    async def _fn(messages: Any) -> AIMessage:
+        state["calls"].append(messages)
+        text = state["responses"].pop(0) if state["responses"] else "{}"
+        return AIMessage(content=text)
 
     runnable = RunnableLambda(_fn)
     runnable._state = state  # type: ignore[attr-defined]
@@ -48,19 +51,19 @@ def _make_scripted_runnable(scripts: dict[str, str]) -> RunnableLambda:
 
 
 class _ScriptedProvider(LLMProvider):
-    """根据 prompt 关键字返回不同响应的 Provider。"""
+    """按预设顺序返回每轮对话响应的 Provider。"""
 
-    def __init__(self, scripts: dict[str, str]):
+    def __init__(self, responses: list[str] | None = None):
         cfg = LLMConfig(api_key="test", default_model="mock")
         super().__init__(cfg)
-        self.scripts = scripts
+        self.responses = list(responses or [])
         self._models: list[RunnableLambda] = []
         self.name = "mock"
 
     def get_chat_model(self, temperature: float = 0.5) -> RunnableLambda:
-        model = _make_scripted_runnable(self.scripts)
-        self._models.append(model)
-        return model
+        if not self._models:
+            self._models.append(_make_scripted_runnable(self.responses))
+        return self._models[0]
 
     def test_connection(self) -> tuple[bool, str]:
         return True, ""
@@ -119,19 +122,22 @@ def _make_student(name: str = "小明") -> StudentRead:
 @pytest.mark.asyncio
 class TestGenerateAll:
     async def test_success_all_steps(self) -> None:
-        provider = _ScriptedProvider({
-            "学生能力提升": json.dumps(
-                ["print 使用", "if 分支"], ensure_ascii=False
-            ),
-            "为家长写一段课程内容概述": json.dumps({
+        provider = _ScriptedProvider([
+            _READ_CODE_OK,
+            _KP_TWO,
+            json.dumps({
                 "content_items": [
                     {"kp": "print", "text": "x" * 70},
                     {"kp": "if", "text": "y" * 70},
                 ],
                 "ability_improvement": "逻辑思维提升",
             }, ensure_ascii=False),
-            "为该学生写": "小明今天在实现 print 函数时，能跟随老师的节奏...",
-        })
+            json.dumps({
+                "homework": {"questions": [{"goal": "练习 if", "hint": "想想判断语句"}]},
+                "vocabulary": {"word": "Branch"},
+            }, ensure_ascii=False),
+            "小明今天在实现 print 函数时，能跟随老师的节奏...",
+        ])
         orch = AIOrchestrator(provider)
         result = await orch.generate_all(_make_project(), _make_student())
         assert isinstance(result, GenerationResult)
@@ -142,50 +148,49 @@ class TestGenerateAll:
         assert result.errors == {}
 
     async def test_step1_failure_recorded(self) -> None:
-        provider = _ScriptedProvider({})  # 空响应 → 解析失败
+        provider = _ScriptedProvider(["not json"])  # 读代码阶段解析失败
         orch = AIOrchestrator(provider)
         result = await orch.generate_all(_make_project(), _make_student())
         assert result.knowledge_points == []
-        assert "knowledge_points" in result.errors
+        assert "code_analysis" in result.errors
 
     async def test_step_continues_after_step3_failure(self) -> None:
         """Step 3 失败不应阻止 Step 4 执行。"""
-        provider = _ScriptedProvider({
-            "学生能力提升": json.dumps(
-                ["print 使用"], ensure_ascii=False
-            ),
-            "为家长写一段课程内容概述": json.dumps({
+        provider = _ScriptedProvider([
+            _READ_CODE_OK,
+            json.dumps(["print 使用"], ensure_ascii=False),
+            json.dumps({
                 "content_items": [{"kp": "print", "text": "x" * 70}],
                 "ability_improvement": "x",
             }, ensure_ascii=False),
-            "为该学生写": "评价成功",
-        })
+            "not json",  # homework_vocab 解析失败
+            "评价成功",
+        ])
         orch = AIOrchestrator(provider)
         result = await orch.generate_all(_make_project(), _make_student())
-        # 即使 step3（homework_vocab）脚本里没有，evaluation 应成功
         assert "评价成功" in result.evaluation
-        # step3 应有错误（因为没有匹配的脚本）
-        assert "homework_vocab" in result.errors or result.homework == {}
+        assert "homework_vocab" in result.errors
 
 
 @pytest.mark.asyncio
 class TestRegenerateOne:
     async def test_knowledge_points(self) -> None:
-        provider = _ScriptedProvider({
-            "学生能力提升": json.dumps(
-                ["新知识点1", "新知识点2"], ensure_ascii=False
-            ),
-        })
+        provider = _ScriptedProvider([
+            _READ_CODE_OK,
+            json.dumps(["新知识点1", "新知识点2"], ensure_ascii=False),
+        ])
         orch = AIOrchestrator(provider)
         result = await orch.regenerate_one(
             "knowledge_points", _make_project(), _make_student()
         )
-        assert result == ["新知识点1", "新知识点2", "for 循环强化重复思维", "函数定义培养分解能力", "调试代码提升排查技能"]
+        assert result == ["新知识点1", "新知识点2", "for 循环强化重复执行思维", "函数定义培养分解能力", "调试代码提升排查技能"]
 
     async def test_evaluation(self) -> None:
-        provider = _ScriptedProvider({
-            "为该学生写": "新的评价内容，180字以上...",
-        })
+        provider = _ScriptedProvider([
+            _READ_CODE_OK,
+            _KP_TWO,
+            "新的评价内容，180字以上...",
+        ])
         orch = AIOrchestrator(provider)
         result = await orch.regenerate_one(
             "evaluation", _make_project(), _make_student()
@@ -193,7 +198,7 @@ class TestRegenerateOne:
         assert "评价内容" in result
 
     async def test_invalid_field_raises(self) -> None:
-        provider = _ScriptedProvider({})
+        provider = _ScriptedProvider([])
         orch = AIOrchestrator(provider)
         with pytest.raises(ValueError, match="未知字段"):
             await orch.regenerate_one(
@@ -212,10 +217,11 @@ class TestStepFields:
 
 
 class TestBuildCodeContent:
-    def test_includes_entry_and_others(self) -> None:
-        provider = _ScriptedProvider({})
+    def test_includes_entry_and_others(self, tmp_path) -> None:
+        (tmp_path / "main.py").write_text("# 测试课\nprint('hi')\n", encoding="utf-8")
+        provider = _ScriptedProvider([])
         orch = AIOrchestrator(provider)
-        project = _make_project()
+        project = _make_project().model_copy(update={"folder": str(tmp_path)})
         content = orch._build_code_content(project)
-        # entry file 的注释应被包含
-        assert "测试课" in content or "imports:" in content
+        assert "测试课" in content
+        assert "=== main.py（启动文件）===" in content

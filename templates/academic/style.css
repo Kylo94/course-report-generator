@@ -21,25 +21,8 @@ body {
 }
 
 /* ===== 边框装饰 ===== */
-.page::before {
-  content: '';
-  position: absolute;
-  top: 2mm;
-  left: 3mm;
-  right: 3mm;
-  bottom: 2mm;
-  border: 1.5px solid #E2DDD4;
-  pointer-events: none;
-}
-.page::after {
-  content: '◆';
-  position: absolute;
-  top: 5mm;
-  right: 6mm;
-  font-size: 8pt;
-  color: #B8944E;
-  opacity: 0.6;
-}
+/* 边框与角花已由 A4 背景图 bg2.png 提供，不再叠加 CSS 边框，
+   避免与背景边框重影，也避免角标占据 Logo 安全区。 */
 
 /* ===== Logo ===== */
 .logo { position: absolute; z-index: 1; }

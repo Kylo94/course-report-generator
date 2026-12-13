@@ -1,4 +1,4 @@
-# 📄 课程报告生成工具 v1.5.0
+# 📄 课程报告生成工具 v1.5.1
 
 **Course Report Generator** — 少儿编程教师课后报告自动生成工具。
 
@@ -76,7 +76,7 @@ ghcr.io/kylo94/course-report-generator:latest
 
 ```bash
 # 拉取指定版本
-docker pull ghcr.io/kylo94/course-report-generator:1.5.0
+docker pull ghcr.io/kylo94/course-report-generator:1.5.1
 
 # 或拉取最新版
 docker pull ghcr.io/kylo94/course-report-generator:latest
@@ -89,7 +89,7 @@ docker pull ghcr.io/kylo94/course-report-generator:latest
 docker compose -f docker-compose.ghcr.yml up -d
 
 # 固定版本
-CRG_IMAGE_TAG=1.5.0 docker compose -f docker-compose.ghcr.yml up -d
+CRG_IMAGE_TAG=1.5.1 docker compose -f docker-compose.ghcr.yml up -d
 
 # 查看日志 / 停止
 docker compose -f docker-compose.ghcr.yml logs -f
@@ -210,7 +210,7 @@ volumes:
 | **报告编辑** | 富文本编辑器，9 项内容均可手动修改；截图上传（支持 JPG/PNG/WebP） |
 | **课程目标生成** | 在「报告工作台」选择课程文件夹后，可一键分析该文件夹当前分支最近两次含代码新增的提交，自动生成 3–5 条课程目标及可复制的入口文件注释；只预览，不改动课程仓库 |
 | **草稿系统** | 自动保存（30s 间隔）+ 手动保存，关闭可续编。状态机：草稿 → 已导出 → 已归档 |
-| **模板系统** | 6 套内置 A4 模板（经典简约/少儿卡通/学术风/科技前沿/素白极简/python 模板），支持自定义排版 JSON 配置、Logo 上传（6 位置 × 3 尺寸）；python 模板使用自带 Logo 的蓝黄边框图，不再额外叠加 Logo |
+| **模板系统** | 6 套内置 A4 模板（经典简约/少儿卡通/学术风/科技前沿/素白极简/python 模板），边框图统一裁切为标准 A4，正文与边框/Logo 留有安全边距；支持自定义排版 JSON 配置、Logo 上传（6 位置 × 3 尺寸）；python 模板 Logo 由背景图自带，其余模板独立叠加 Logo |
 | **PDF 导出** | Playwright（Chromium 内核）渲染，精准 4 页 A4 排版，图文混排；与 Word 一起通过「导出报告」一键导出 |
 | **Word 导出/导入** | python-docx 原生生成 A4 打印版。Classic / 素白极简采用 PDF 风格卡片版式（Classic 整页背景，素白极简纯白细边框），全部文字可编辑、图片为内嵌型可右键替换；其他模板沿用简洁原生版式。修改后的 docx 可导回工具重新识别 |
 | **批量生成** | 单次 ≤ 50 名学生，共用知识点+差异化评价与作业难度 |
@@ -264,7 +264,8 @@ volumes:
 │   ├── index.html          # 单页应用入口
 │   └── src/                # Vue 3 组件（7 个视图：Dashboard/Classes/Students/…）
 ├── templates/              # 报告模板（classic / cartoon / academic / 科技前沿 / minimal / python）
-│                           # python 模板背景图：static/assets/python-frame.png（标准 A4 1240×1754）
+│                           # 边框背景图统一为 A4 1240×1754（bg1-bg4、python-frame.png）
+│                           # python 模板 Logo 由背景图自带；其余模板通过 logo_config 独立叠加
 ├── config/                 # 配置文件（app.yaml；llm.yaml.example 仅作迁移参考）
 ├── data/                   # 运行期数据（SQLite + 报告输出 + 截图 + Logo）
 └── tests/                  # 单元测试 + 集成测试
@@ -709,6 +710,7 @@ dist/课程报告生成工具/
 ## 版本历史
 
 ```
+v1.5.1 — 六套内置模板统一 A4 边框与安全边距，Logo 独立叠加不压边框；旧 AI v3 用例迁移到当前对话链，全部测试通过
 v1.5.0 — 新增班级 Git 仓库/分支绑定与分支切换、提交差异生成课程目标、知识点写回代码头部并自动 amend；重构分步引导工作台，支持无代码课程与导出进度；新增带 A4 边框图的 python 内置模板
 v1.4.2 — 优化报告工作台布局与全局视觉风格；将「生成单词知识点」移至基本信息区，与「纯图文课程」并排展示
 v1.4.1 — 修复 Windows 打包输出编码与 onefile 产物识别；改为发布平台原生安装包（zip / dmg / tar.gz）并统一下载入口；镜像构建只由版本 tag 触发；GitHub Actions 升级到 Node 24；新增项目主页

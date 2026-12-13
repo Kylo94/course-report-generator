@@ -29,7 +29,7 @@ body {
 .page::before {
   content: '';
   position: absolute;
-  inset: 7mm;
+  inset: 10mm;
   border: 1px solid #D9E1E8;
   border-radius: 1.2mm;
   pointer-events: none;
@@ -37,8 +37,8 @@ body {
 .page::after {
   content: '';
   position: absolute;
-  top: 7mm;
-  left: 7mm;
+  top: 10mm;
+  left: 10mm;
   width: 20mm;
   height: 2px;
   background: var(--primary, #2F4A5F);

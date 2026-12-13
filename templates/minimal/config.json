@@ -16,10 +16,10 @@
     "font_size_body": 11,
     "background_color": "#FFFFFF",
     "background_image": null,
-    "page_margin_top": 20,
-    "page_margin_right": 20,
-    "page_margin_bottom": 20,
-    "page_margin_left": 20,
+    "page_margin_top": 40,
+    "page_margin_right": 28,
+    "page_margin_bottom": 28,
+    "page_margin_left": 28,
     "page_border": "#D9E1E8",
     "heading_fill": "#F4F7F9",
     "card_fill": "#FFFFFF"
@@ -29,7 +29,7 @@
     "position": "top-right",
     "size": 30,
     "show_on_all_pages": true,
-    "margin": 9
+    "margin": 12
   },
   "logo_data_uri": "/api/assets/logo.png"
 }
