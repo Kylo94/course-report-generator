@@ -1,4 +1,4 @@
-# 📄 课程报告生成工具 v1.5.2
+# 📄 课程报告生成工具 v1.6.2
 
 **Course Report Generator** — 少儿编程教师课后报告自动生成工具。
 
@@ -76,7 +76,7 @@ ghcr.io/kylo94/course-report-generator:latest
 
 ```bash
 # 拉取指定版本
-docker pull ghcr.io/kylo94/course-report-generator:1.5.2
+docker pull ghcr.io/kylo94/course-report-generator:1.6.2
 
 # 或拉取最新版
 docker pull ghcr.io/kylo94/course-report-generator:latest
@@ -89,7 +89,7 @@ docker pull ghcr.io/kylo94/course-report-generator:latest
 docker compose -f docker-compose.ghcr.yml up -d
 
 # 固定版本
-CRG_IMAGE_TAG=1.5.2 docker compose -f docker-compose.ghcr.yml up -d
+CRG_IMAGE_TAG=1.6.2 docker compose -f docker-compose.ghcr.yml up -d
 
 # 查看日志 / 停止
 docker compose -f docker-compose.ghcr.yml logs -f
@@ -737,6 +737,9 @@ dist/课程报告生成工具/
 ## 版本历史
 
 ```
+v1.6.2 — 桌面打包默认切换为 Chromium headless shell（体积从约 376MB 降至 210MB）；新增精简版（约 60MB），不内置浏览器、运行时按 Chrome > Edge > Chromium 复用本机浏览器；tag 打包同时发布标准版与 -slim 精简版
+v1.6.1 — 补齐课程阶段芯片与判断来源、长任务离开页面继续与浏览器通知；阶段判断支持启蒙/基础/进阶/综合应用，评价文案随阶段调整
+v1.6.0 — 课程阶段判断（目录/历史报告/手动覆盖）；工作台体验优化三批：建立信任感、减少重复动作、长任务真实进度与取消
 v1.5.2 — 修复自动切换分支超时：工具触发的 checkout 跳过仓库 Git 钩子（避免容器内 uv sync 拖慢并破坏宿主机 venv），独立放宽 checkout 超时
 v1.5.1 — 六套内置模板统一 A4 边框与安全边距，Logo 独立叠加不压边框；旧 AI v3 用例迁移到当前对话链，全部测试通过
 v1.5.0 — 新增班级 Git 仓库/分支绑定与分支切换、提交差异生成课程目标、知识点写回代码头部并自动 amend；重构分步引导工作台，支持无代码课程与导出进度；新增带 A4 边框图的 python 内置模板
