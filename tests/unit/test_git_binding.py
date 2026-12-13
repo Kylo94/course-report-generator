@@ -150,6 +150,21 @@ class TestWorkspaceSwitch:
         snapshot = snapshot_folder(repo, "A班", folder)
         assert "A课" in (Path(snapshot.folder) / "main.py").read_text(encoding="utf-8")
 
+    def test_switch_skips_post_checkout_hook(self, course_repo) -> None:
+        """用户仓库的 post-checkout 钩子（如 uv sync）不应在服务端执行。"""
+        repo, _ = course_repo
+        marker = repo / ".git" / "hook-ran"
+        hook = repo / ".git" / "hooks" / "post-checkout"
+        hook.write_text(
+            f"#!/bin/sh\nprintf ran > '{marker}'\n", encoding="utf-8"
+        )
+        hook.chmod(0o755)
+
+        after = switch_branch(repo, "B班")
+
+        assert after.current_branch == "B班"
+        assert not marker.exists()
+
     def test_dirty_workspace_blocks_switch(self, course_repo) -> None:
         repo, folder = course_repo
         (folder / "main.py").write_text("未提交的改动\n", encoding="utf-8")

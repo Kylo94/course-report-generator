@@ -1,4 +1,4 @@
-# 📄 课程报告生成工具 v1.5.1
+# 📄 课程报告生成工具 v1.5.2
 
 **Course Report Generator** — 少儿编程教师课后报告自动生成工具。
 
@@ -76,7 +76,7 @@ ghcr.io/kylo94/course-report-generator:latest
 
 ```bash
 # 拉取指定版本
-docker pull ghcr.io/kylo94/course-report-generator:1.5.1
+docker pull ghcr.io/kylo94/course-report-generator:1.5.2
 
 # 或拉取最新版
 docker pull ghcr.io/kylo94/course-report-generator:latest
@@ -89,7 +89,7 @@ docker pull ghcr.io/kylo94/course-report-generator:latest
 docker compose -f docker-compose.ghcr.yml up -d
 
 # 固定版本
-CRG_IMAGE_TAG=1.5.1 docker compose -f docker-compose.ghcr.yml up -d
+CRG_IMAGE_TAG=1.5.2 docker compose -f docker-compose.ghcr.yml up -d
 
 # 查看日志 / 停止
 docker compose -f docker-compose.ghcr.yml logs -f
@@ -451,6 +451,7 @@ int main() {
 - **工作区有已跟踪文件的未提交改动时拒绝切换**，需先提交或撤销；目标分支不存在也会拒绝；
 - 切换本身不改变分析内容：扫描和目标生成始终按班级绑定分支的快照读取；自动切换是为了让推断出的课程目录和写回目标落在同一分支；
 - 写入结果里出现分支不一致提示时，可直接点提示旁的「切换到 …」按钮完成切换。
+- 工具触发的 checkout 会**跳过仓库的 `post-checkout` 等 Git 钩子**：这类钩子（如自动 `uv sync`）属于本地 IDE 环境行为，在服务端容器里执行会超时，还可能把宿主机 `.venv` 改成容器 Python 路径；在 PyCharm 里手动切换仍会照常触发钩子。大仓库经 Docker 挂载切换较慢时，可用 `CRG_GIT_CHECKOUT_TIMEOUT` 调整超时（秒，默认 180）。
 
 ### 从 Git 提交自动生成课程目标（可选）
 
@@ -710,6 +711,7 @@ dist/课程报告生成工具/
 ## 版本历史
 
 ```
+v1.5.2 — 修复自动切换分支超时：工具触发的 checkout 跳过仓库 Git 钩子（避免容器内 uv sync 拖慢并破坏宿主机 venv），独立放宽 checkout 超时
 v1.5.1 — 六套内置模板统一 A4 边框与安全边距，Logo 独立叠加不压边框；旧 AI v3 用例迁移到当前对话链，全部测试通过
 v1.5.0 — 新增班级 Git 仓库/分支绑定与分支切换、提交差异生成课程目标、知识点写回代码头部并自动 amend；重构分步引导工作台，支持无代码课程与导出进度；新增带 A4 边框图的 python 内置模板
 v1.4.2 — 优化报告工作台布局与全局视觉风格；将「生成单词知识点」移至基本信息区，与「纯图文课程」并排展示

@@ -95,7 +95,9 @@ def _git(
     except FileNotFoundError as exc:
         raise GitBindingError("本机未安装 git，无法按分支读取数据") from exc
     except subprocess.TimeoutExpired as exc:
-        raise GitBindingError("git 命令超时，请确认仓库状态正常") from exc
+        raise GitBindingError(
+            f"git 命令超时（{' '.join(args)}），请确认仓库状态正常"
+        ) from exc
 
     if check and proc.returncode != 0:
         detail = (proc.stderr or proc.stdout).strip().splitlines()
@@ -289,7 +291,23 @@ def switch_branch(repo: str | Path, branch: str) -> WorkspaceStatus:
             f"工作区有未提交的修改，请先提交或撤销后再切换: {preview}"
         )
 
-    _git(root, "checkout", branch)
+    # 用户仓库常带 post-checkout 钩子（例如本项目的 python课程 会自动
+    # `uv sync`）。这类钩子属于本地 IDE/开发环境行为：在服务端容器里执行
+    # 既可能因为网络/挂载目录而非常慢，也可能把宿主机 .venv 改成容器内的
+    # Python 路径，导致 PyCharm 解释器失效。工具只需要切换代码文件，
+    # 因此显式跳过所有钩子；大仓库经 Docker 挂载 checkout 较慢，超时放宽。
+    no_hooks = get_data_root() / "git-no-hooks"
+    no_hooks.mkdir(parents=True, exist_ok=True)
+    try:
+        checkout_timeout = max(30, int(os.getenv("CRG_GIT_CHECKOUT_TIMEOUT", "180")))
+    except ValueError:
+        checkout_timeout = 180
+    _git(
+        root,
+        "-c", f"core.hooksPath={no_hooks}",
+        "checkout", branch,
+        timeout=checkout_timeout,
+    )
     after = workspace_status(root)
     if after.current_branch != branch:
         raise GitBindingError(
