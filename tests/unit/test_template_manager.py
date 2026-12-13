@@ -422,3 +422,47 @@ class TestListTemplatesIntegration:
                     delete_template(created["id"])
                 except Exception:
                     pass
+
+
+# =========================
+# 内置 python 模板（自带 Logo 的 A4 边框）
+# =========================
+
+
+class TestPythonBuiltinTemplate:
+    """python 预设模板：A4 背景图、无额外 Logo、内置不可删除。"""
+
+    def test_is_builtin_and_listed(self) -> None:
+        match = [t for t in list_templates() if t["id"] == "python"]
+        assert len(match) == 1
+        assert match[0]["name"] == "python 模板"
+        assert match[0]["is_builtin"] is True
+        assert match[0]["page_size"] == "A4"
+
+    def test_config_background_and_margins(self) -> None:
+        cfg = _read_config("python", custom=False)
+        theme = cfg["theme"]
+        assert theme["background_image"] == "/api/assets/python-frame.png"
+        # 顶部避开图片自带 Logo，左右避开装饰箭头
+        assert theme["page_margin_top"] >= 35
+        assert theme["page_margin_left"] >= 25
+        assert theme["page_margin_right"] >= 25
+        assert cfg["logo_config"]["enabled"] is False
+        assert "logo_data_uri" not in cfg
+
+    def test_background_image_is_a4(self) -> None:
+        from PIL import Image
+
+        img_path = Path(__file__).resolve().parents[2] / "static" / "assets" / "python-frame.png"
+        with Image.open(img_path) as im:
+            w, h = im.size
+        assert abs(w / h - 210 / 297) < 0.002
+
+    def test_cannot_delete_builtin(self) -> None:
+        with pytest.raises(TemplateNotDeletableError):
+            delete_template("python")
+
+    def test_preview_has_no_extra_logo(self) -> None:
+        html = render_template_preview("python")
+        assert 'alt="Logo"' not in html
+        assert "python-frame" in html or "data:image/png;base64" in html
