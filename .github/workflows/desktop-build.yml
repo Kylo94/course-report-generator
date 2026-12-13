@@ -122,6 +122,9 @@ jobs:
             exit 1
           fi
 
+          echo "=== 磁盘空间（arm64 runner 较紧张）==="
+          df -h . | tail -2
+
           create_dmg() {
             local vol="$1" stage="$2" archive="$3" attempt out
             for attempt in 1 2 3; do
@@ -143,22 +146,27 @@ jobs:
             cp "packaging/macos/启动说明.txt" "$STAGE/启动说明.txt"
             ln -s /Applications "$STAGE/Applications"
             create_dmg "CourseReportGenerator" "$STAGE" "$ARCHIVE"
-            # 释放标准版 stage（含 210MB browser），避免精简版构建时磁盘不足
+            # 标准版 DMG 已生成：删除 stage 与 dist/.app 内的 210MB browser，
+            # 释放空间给精简版（arm64 runner 磁盘紧张）
             rm -rf "$STAGE"
+            rm -rf "$APP/Contents/MacOS/browser"
           fi
 
           if [ "$MAKE_SLIM" = "1" ]; then
             ARCHIVE_SLIM="course-report-generator-${{ matrix.target }}-slim-v${VERSION}.dmg"
             STAGE_SLIM=".dmg-staging-${{ matrix.target }}-slim"
             rm -rf "$STAGE_SLIM"; mkdir -p "$STAGE_SLIM"
-            SLIM_APP="$STAGE_SLIM/$(basename "$APP")"
-            # 用 rsync 排除 browser 目录，避免先整份复制再删除造成磁盘峰值
-            # （arm64 runner 磁盘紧张，内置 210MB headless shell 整份复制会撑爆）
-            mkdir -p "$SLIM_APP"
-            rsync -a --exclude='browser/' "$APP/" "$SLIM_APP/"
+            # 此时 $APP 已不含 browser，直接复制即为精简内容，磁盘峰值最低
+            cp -R "$APP" "$STAGE_SLIM/"
             cp "packaging/macos/启动说明.txt" "$STAGE_SLIM/启动说明.txt"
             ln -s /Applications "$STAGE_SLIM/Applications"
-            create_dmg "CourseReportGeneratorSlim" "$STAGE_SLIM" "$ARCHIVE_SLIM"
+          # 卸载任何遗留的 hdiutil 挂载卷，回收空间
+          for vol in /Volumes/CourseReportGenerator*; do
+            [ -d "$vol" ] && hdiutil detach "$vol" -force 2>/dev/null || true
+          done
+          echo "=== 创建精简版前磁盘空间 ==="
+          df -h . | tail -2
+          create_dmg "CourseReportGeneratorSlim" "$STAGE_SLIM" "$ARCHIVE_SLIM"
           fi
 
       - name: Create Linux archives
