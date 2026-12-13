@@ -626,12 +626,14 @@ uv run python build.py --clean
 
 PyInstaller 不支持交叉编译，因此 `.github/workflows/desktop-build.yml` 使用四个原生 runner 分别构建：
 
-| Runner | 产物标识 | 格式 |
-|---|---|---|
-| `windows-latest` | `windows-x64` | `.zip` |
-| `macos-15-intel` | `macos-x64` | `.dmg` |
-| `macos-15` | `macos-arm64` | `.dmg` |
-| `ubuntu-latest` | `linux-x64` | `.tar.gz` |
+| Runner | 产物标识 | 标准版格式 | 精简版格式 |
+|---|---|---|---|
+| `windows-latest` | `windows-x64` | `.zip` | `.zip` |
+| `macos-15-intel` | `macos-x64` | `.dmg` | `.tar.gz` |
+| `macos-15` | `macos-arm64` | `.dmg` | `.tar.gz` |
+| `ubuntu-latest` | `linux-x64` | `.tar.gz` | `.tar.gz` |
+
+> macOS 精简版为 `.tar.gz`（解压后得到 `.app`）：arm64 runner 上 `hdiutil` 对二次生成的精简 `.app` 会误报磁盘不足，改用 tar.gz 更可靠。标准版仍为 `.dmg`。
 
 触发方式：
 
@@ -653,6 +655,8 @@ PyInstaller 不支持交叉编译，因此 `.github/workflows/desktop-build.yml`
 #### 精简版（体积小巧）
 
 精简版只有主程序，没有 `browser/` 目录。**接收方本机需安装以下任一浏览器**：Google Chrome、Microsoft Edge 或 Chromium。导出 PDF 时会自动按 Chrome → Edge → Chromium 顺序选用，无需任何配置。若一个都没有，导出时会给出明确提示。
+
+macOS 精简版是 `.tar.gz`，下载后执行 `tar -xzf course-report-generator-macos-*-slim-v1.6.2.tar.gz` 解压得到 `.app`，拖到「应用程序」即可（首次运行同样按下方方式放行）。
 
 #### macOS 首次运行（DMG）
 
