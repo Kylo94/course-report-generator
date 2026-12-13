@@ -114,12 +114,27 @@ jobs:
         if: startsWith(matrix.target, 'macos-')
         shell: bash
         run: |
+          set -euo pipefail
           VERSION=$(sed -n 's/^__version__ = "\(.*\)"/\1/p' backend/version.py)
-          APP=$(find dist -maxdepth 1 -type d -name "*.app" | head -n 1)
+          APP=$(find dist -maxdepth 1 -type d -name '*.app' -print -quit)
           if [ -z "$APP" ]; then
-            echo "错误: 未找到 .app 构建产物"
+            echo "::error::未找到 .app 构建产物"
             exit 1
           fi
+
+          create_dmg() {
+            local vol="$1" stage="$2" archive="$3" attempt
+            for attempt in 1 2 3; do
+              echo "创建 DMG ($attempt/3): $archive"
+              if hdiutil create -volname "$vol" -srcfolder "$stage" -ov -format UDZO "$archive"; then
+                return 0
+              fi
+              echo "hdiutil 第 $attempt 次失败，5 秒后重试..."
+              sleep 5
+            done
+            echo "::error::hdiutil 连续 3 次失败: $archive"
+            return 1
+          }
 
           if [ "$MAKE_STANDARD" = "1" ]; then
             ARCHIVE="course-report-generator-${{ matrix.target }}-v${VERSION}.dmg"
@@ -128,7 +143,7 @@ jobs:
             cp -R "$APP" "$STAGE/"
             cp "packaging/macos/启动说明.txt" "$STAGE/启动说明.txt"
             ln -s /Applications "$STAGE/Applications"
-            hdiutil create -volname "课程报告生成工具" -srcfolder "$STAGE" -ov -format UDZO "$ARCHIVE"
+            create_dmg "CourseReportGenerator" "$STAGE" "$ARCHIVE"
           fi
 
           if [ "$MAKE_SLIM" = "1" ]; then
@@ -140,7 +155,7 @@ jobs:
             rm -rf "$SLIM_APP/Contents/MacOS/browser"
             cp "packaging/macos/启动说明.txt" "$STAGE_SLIM/启动说明.txt"
             ln -s /Applications "$STAGE_SLIM/Applications"
-            hdiutil create -volname "课程报告生成工具 精简版" -srcfolder "$STAGE_SLIM" -ov -format UDZO "$ARCHIVE_SLIM"
+            create_dmg "CourseReportGeneratorSlim" "$STAGE_SLIM" "$ARCHIVE_SLIM"
           fi
 
       - name: Create Linux archives
