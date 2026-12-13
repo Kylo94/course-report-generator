@@ -1,6 +1,7 @@
 """报告编辑 + 资产管理 API 路由。"""
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 import uuid
@@ -13,7 +14,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.config import PROJECT_ROOT, get_settings
-from backend.db import get_session
+from backend.db import get_session, get_session_factory
 from backend.schemas.course_record import (
     CourseRecordCreate,
     CourseRecordList,
@@ -37,6 +38,17 @@ from backend.services.report_renderer import (
     wrap_preview_html,
 )
 from backend.services.pdf_to_image import pdf_to_long_image
+from backend.services.generation_tasks import (
+    GenerationCancelled,
+    check_cancelled,
+    create_task,
+    current_task,
+    fail_task,
+    finish_task,
+    get_task,
+    report_progress,
+    request_cancel,
+)
 from backend.utils.logger import get_logger
 
 log = get_logger(__name__)
@@ -766,6 +778,9 @@ async def batch_generate_reports(
     from backend.services.ai_orchestrator import AIOrchestrator
     from backend.services.git_binding import GitBindingError, resolve_class_folder
 
+    report_progress("validate", "正在校验班级与学生…", 3)
+    check_cancelled()
+
     # 1. 获取班级
     klass = await session.get(ClassModel, body.class_id)
     if klass is None:
@@ -786,6 +801,22 @@ async def batch_generate_reports(
     if excluded:
         log.info("已排除 %d 名未到课学生: %s", len(excluded), excluded)
 
+    # 2.5 推断课程阶段：手动覆盖 > 课程目录(Level N) > 该班历史报告数。
+    # 阶段用于让 AI 的评价/内容概述按当前进度措辞，避免学到后期还写"打基础"。
+    from backend.models.batch_report import BatchReport
+    from backend.services.course_stage import resolve_course_stage
+
+    _hist = await session.execute(
+        select(func.count(BatchReport.id)).where(BatchReport.class_id == body.class_id)
+    )
+    history_count = int(_hist.scalar() or 0)
+    course_stage = resolve_course_stage(body.project_folder, history_count, body.course_stage)
+    log.info(
+        "课程阶段推断: stage=%s level=%s lesson=%s source=%s history=%d",
+        course_stage.stage_key, course_stage.level_label,
+        course_stage.lesson_range, course_stage.source, history_count,
+    )
+
     # 3. 构建 ProjectMeta（班级绑定仓库+分支时，从只读快照读取）
     project_meta: ProjectMetaSchema | None = None
     scan_error: str | None = None
@@ -798,6 +829,9 @@ async def batch_generate_reports(
             source_branch = resolved.branch
         except GitBindingError as e:
             raise HTTPException(status_code=400, detail=str(e)) from e
+
+    report_progress("scan", "正在分析课程代码…", 12)
+    check_cancelled()
 
     if body.is_no_code:
         log.info("纯图文模式: 使用 stub project meta")
@@ -857,6 +891,9 @@ async def batch_generate_reports(
     course_date = body.course_date or date.today().isoformat()
 
     # 4. 生成共享内容（Steps 1-3）
+    report_progress("shared", "正在生成课程内容（知识点 / 概述 / 作业）…", 22)
+    check_cancelled()
+
     orchestrator = AIOrchestrator()
     shared = {}
     shared_error = None
@@ -887,6 +924,7 @@ async def batch_generate_reports(
                     skip_homework_gen=bool(body.homework_screenshots),
                     existing_content=body.existing_content,
                     homework_type=body.homework_type,
+                    course_stage=course_stage,
                 )
             else:
                 shared = await orchestrator.generate_shared(
@@ -900,6 +938,7 @@ async def batch_generate_reports(
                     skip_homework_gen=bool(body.homework_screenshots),
                     existing_content=body.existing_content,
                     homework_type=body.homework_type,
+                    course_stage=course_stage,
                 )
         except Exception as e:
             log.exception("共享内容生成失败: %s", e)
@@ -919,6 +958,22 @@ async def batch_generate_reports(
 
     # 批量生成评价（利用共享会话的记忆，不重复调用 LLM 读代码）
     evaluations: list[str | Exception] = []
+    _eval_total = len(students)
+
+    def _eval_progress(done: int, total: int) -> None:
+        # 评价阶段占 45%~88%
+        pct = 45 + int(43 * done / max(total, 1))
+        report_progress(
+            "evaluation",
+            f"正在生成学生评价（{done}/{total}）…",
+            pct,
+            students_done=done,
+        )
+
+    def _is_cancelled() -> bool:
+        t = current_task.get()
+        return bool(t and t.cancel_requested)
+
     if project_meta and shared and not shared_error:
         try:
             evaluations = await orchestrator.generate_evaluations(
@@ -926,6 +981,9 @@ async def batch_generate_reports(
                 teacher_observation=body.teacher_observation,
                 observations=body.observations,
                 course_description=body.course_description,
+                course_stage=course_stage,
+                progress_cb=_eval_progress,
+                cancel_cb=_is_cancelled,
             )
         except Exception as e:
             log.exception("批量评价生成失败: %s", e)
@@ -940,6 +998,9 @@ async def batch_generate_reports(
         evaluations = [""] * len(students)
 
     # 6. 构建批量报告（1 条 BatchReport，替代 N 条 CourseRecord）
+    report_progress("saving", "正在保存报告草稿…", 90)
+    check_cancelled()
+
     from backend.services import batch_reports as batch_svc
 
     results: list[BatchStudentResult] = []
@@ -1018,6 +1079,7 @@ async def batch_generate_reports(
 
     # 7. 若 auto_export 则导出 PDF
     if body.auto_export and not shared_error and batch_id:
+        report_progress("exporting", "正在导出 PDF…", 94)
         from types import SimpleNamespace as _NS
 
         # 构造伪 record 供渲染（共享内容 + 当前学生评价）
@@ -1105,6 +1167,93 @@ async def batch_generate_reports(
         results=results,
         batch_id=batch_id,
     )
+
+
+# =========================
+# 批量生成：后台任务（真实进度 / 可取消）
+# =========================
+
+async def _run_batch_task(task, body: BatchGenerateRequest) -> None:
+    """在后台执行批量生成，通过 ContextVar 向任务写入阶段进度。"""
+    token = current_task.set(task)
+    factory = get_session_factory()
+    try:
+        check_cancelled(task)
+        async with factory() as session:
+            # 复用同步生成逻辑；它内部通过 current_task 上报进度
+            response: BatchGenerateResponse = await batch_generate_reports(body, session)
+        finish_task(task, {
+            "batch_id": response.batch_id,
+            "class_name": response.class_name,
+            "total": response.total,
+            "success": response.success,
+            "failed": response.failed,
+            "results": [r.model_dump() for r in response.results],
+        })
+        log.info("后台批量生成完成: task=%s batch=%s", task.task_id, response.batch_id)
+    except GenerationCancelled:
+        fail_task(task, "已取消", cancelled=True)
+        log.info("后台批量生成已取消: task=%s", task.task_id)
+    except asyncio.CancelledError:
+        fail_task(task, "已取消", cancelled=True)
+        log.info("后台批量生成被中断: task=%s", task.task_id)
+    except Exception as e:  # noqa: BLE001 - 后台任务必须兜底，否则状态永远 running
+        log.exception("后台批量生成失败: task=%s", task.task_id)
+        fail_task(task, str(e))
+    finally:
+        current_task.reset(token)
+
+
+@router.post(
+    "/api/reports/batch/async",
+    summary="启动后台批量生成任务（返回 task_id，用 /batch/task/{id} 查询进度）",
+)
+async def start_batch_generate_async(body: BatchGenerateRequest) -> dict:
+    """启动批量生成后台任务，立即返回任务 ID。"""
+    # 先快速校验班级与学生，避免无意义的后台任务
+    from backend.models import Class as ClassModel, Student as StudentModel
+
+    factory = get_session_factory()
+    async with factory() as session:
+        klass = await session.get(ClassModel, body.class_id)
+        if klass is None:
+            raise HTTPException(status_code=404, detail="班级不存在")
+        excluded = set(body.excluded_student_ids or [])
+        stmt = select(func.count(StudentModel.id)).where(
+            StudentModel.class_id == body.class_id,
+            StudentModel.id.notin_(excluded) if excluded else True,
+        )
+        student_count = int((await session.execute(stmt)).scalar() or 0)
+    if student_count == 0:
+        raise HTTPException(status_code=400, detail="没有可生成报告的学生")
+
+    task = create_task(students_total=student_count)
+    report_progress("queued", "任务已排队…", 1)
+    handle = asyncio.create_task(_run_batch_task(task, body))
+    task.handle = handle
+    return {"task_id": task.task_id, "students_total": student_count}
+
+
+@router.get(
+    "/api/reports/batch/task/{task_id}",
+    summary="查询后台批量生成任务的进度与结果",
+)
+async def get_batch_generate_task(task_id: str) -> dict:
+    task = get_task(task_id)
+    if task is None:
+        raise HTTPException(status_code=404, detail="任务不存在或已过期")
+    return task.snapshot()
+
+
+@router.post(
+    "/api/reports/batch/task/{task_id}/cancel",
+    summary="取消后台批量生成任务",
+)
+async def cancel_batch_generate_task(task_id: str) -> dict:
+    ok = request_cancel(task_id)
+    if not ok:
+        raise HTTPException(status_code=409, detail="任务不存在或已结束，无法取消")
+    return {"task_id": task_id, "cancel_requested": True}
 
 
 # =========================

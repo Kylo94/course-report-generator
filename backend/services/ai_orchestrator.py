@@ -21,12 +21,13 @@ import asyncio
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from backend.llm.base import LLMProvider, get_provider
 from backend.schemas.project import ProjectMetaSchema
 from backend.schemas.student import StudentRead
 from backend.services.ai_conversation import AIConversation, HOMEWORK_TYPE_DEFAULT
+from backend.services.course_stage import CourseStage
 from backend.utils.logger import get_logger
 
 log = get_logger(__name__)
@@ -228,6 +229,7 @@ class AIOrchestrator:
         skip_homework_gen: bool = False,
         existing_content: dict | None = None,
         homework_type: str = HOMEWORK_TYPE_DEFAULT,
+        course_stage: CourseStage | None = None,
     ) -> dict:
         """批量模式：所有学生共享的内容（Steps 0-3）。
 
@@ -293,7 +295,9 @@ class AIOrchestrator:
             ability = existing_content.get("ability_improvement", "")
             log.info("共享内容概述: 使用用户已填内容 (%d 条)", len(items))
         else:
-            items, ability = await conv.step_content_summary(kp, entry_comment, project_type)
+            items, ability = await conv.step_content_summary(
+                kp, entry_comment, project_type, course_stage=course_stage
+            )
             log.info("共享内容概述: %d 条", len(items))
 
         # Step 3: 作业 + 单词（用户已填则跳过 AI）
@@ -368,6 +372,7 @@ class AIOrchestrator:
         skip_homework_gen: bool = False,
         existing_content: dict | None = None,
         homework_type: str = HOMEWORK_TYPE_DEFAULT,
+        course_stage: CourseStage | None = None,
     ) -> dict:
         """纯图文模式的共享内容生成（无代码分析，基于课程描述）。
 
@@ -400,7 +405,7 @@ class AIOrchestrator:
             log.info("内容概述: 使用用户已填内容 (%d 条)", len(items))
         else:
             items, ability = await conv.step_content_summary_no_code(
-                kp, course_topic, course_description,
+                kp, course_topic, course_description, course_stage=course_stage,
             )
             log.info("纯图文内容概述: %d 条", len(items))
 
@@ -471,11 +476,16 @@ class AIOrchestrator:
         teacher_observation: str = "",
         observations: dict[int, str] | None = None,
         course_description: str = "",
+        course_stage: CourseStage | None = None,
+        progress_cb: Callable[[int, int], None] | None = None,
+        cancel_cb: Callable[[], bool] | None = None,
     ) -> list:
         """批量模式：为每个学生生成个性化评价（基于共享会话的记忆）。
 
         无代码模式（course_description 非空）时使用 step_evaluation_no_code。
         observations: 逐学生观察 dict（key=student_id）。未填则用 teacher_observation 全局值。
+        progress_cb(done, total): 每完成一名学生评价后回调，用于真实进度上报。
+        cancel_cb(): 返回 True 表示用户已取消，剩余任务不再发起。
         """
         log.info("批量评价: %d 名学生 (含 %d 条逐学生观察)", len(students), len(observations or {}))
         kp = shared_content.get("knowledge_points", [])
@@ -510,6 +520,7 @@ class AIOrchestrator:
                     course_topic=project.course_title or "未指定",
                     course_description=course_description,
                     course_content_context=_content_str,
+                    course_stage=course_stage,
                 )
             return await conv.step_evaluation(
                 student_name=student.name,
@@ -521,11 +532,83 @@ class AIOrchestrator:
                 teacher_observation=per_student_obs,
                 entry_comment=entry_comment,
                 course_content_context=_content_str,
+                course_stage=course_stage,
             )
 
-        tasks = [_eval_one(s) for s in students]
+        total = len(students)
+        done_count = 0
+
+        async def _eval_tracked(student: StudentRead) -> str:
+            nonlocal done_count
+            try:
+                if cancel_cb and cancel_cb():
+                    raise RuntimeError("已取消生成")
+                return await _eval_one(student)
+            finally:
+                done_count += 1
+                if progress_cb:
+                    progress_cb(done_count, total)
+
+        tasks = [_eval_tracked(s) for s in students]
         results = await asyncio.gather(*tasks, return_exceptions=True)
         return results
+
+    async def retry_evaluation(
+        self,
+        student: StudentRead,
+        shared_content: dict,
+        *,
+        project: ProjectMetaSchema | None = None,
+        teacher_observation: str = "",
+        course_description: str = "",
+        course_stage: CourseStage | None = None,
+    ) -> str:
+        """重试单个学生的评价（无需整批重来）。
+
+        从已保存的共享内容重建一个轻量会话：代码引用清单可从 project 的源码直接提取，
+        不需要再让 LLM 读一遍全部代码；评价步骤本身与批量模式一致。
+        """
+        kp = shared_content.get("knowledge_points", [])
+        conv = self._make_conversation(project)
+        if project is not None:
+            code_content = self._build_code_content(project)
+            conv._code_refs = AIConversation._extract_code_refs(code_content[:10000])
+
+        _content_str_lines = []
+        for item in (shared_content.get("content_items") or []):
+            if isinstance(item, dict):
+                _content_str_lines.append(f"{item.get('kp', '')}: {item.get('text', '')}")
+        _content_str = "\n".join(_content_str_lines)
+
+        is_no_code = bool(course_description)
+        entry_comment = "" if is_no_code or project is None else self._get_entry_comment(project)
+
+        if is_no_code:
+            return await conv.step_evaluation_no_code(
+                student_name=student.name,
+                student_age=student.age or "未知",
+                student_gender=student.gender or "未知",
+                student_level=student.base_level,
+                student_characteristics="、".join(student.characteristics) or "无特别记录",
+                knowledge_points=kp,
+                teacher_observation=teacher_observation,
+                course_topic=shared_content.get("course_topic") or (project.course_title if project else "未指定"),
+                course_description=course_description,
+                course_content_context=_content_str,
+                course_stage=course_stage,
+            )
+        return await conv.step_evaluation(
+            student_name=student.name,
+            student_age=student.age or "未知",
+            student_gender=student.gender or "未知",
+            student_level=student.base_level,
+            student_characteristics="、".join(student.characteristics) or "无特别记录",
+            knowledge_points=kp,
+            teacher_observation=teacher_observation,
+            entry_comment=entry_comment,
+            course_content_context=_content_str,
+            course_stage=course_stage,
+        )
 
     # =========================
     # 单步重生成

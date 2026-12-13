@@ -33,6 +33,8 @@ class BatchGenerateRequest(BaseModel):
     skip_homework_gen: bool = False  # 是否有作业截图 → 跳过作业生成
     # PR1：作业题型（qa 问答题 / fill 填空题 / fix 纠错题 / auto 自动）
     homework_type: str = "auto"
+    # 课程阶段手动覆盖（auto/beginner/basic/advanced/comprehensive），留空则自动推断
+    course_stage: str = "auto"
 
 
 class BatchStudentResult(BaseModel):

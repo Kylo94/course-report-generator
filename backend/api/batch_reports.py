@@ -24,6 +24,8 @@ from backend.services.report_renderer import (
 from backend.services.pdf_to_image import pdf_to_long_image
 from backend.utils.logger import get_logger
 
+# 单学生评价重试所需（延迟在端点内 import 其余重依赖，避免启动开销）
+
 log = get_logger(__name__)
 settings = get_settings()
 
@@ -192,6 +194,140 @@ async def get_batch_report(
     except BatchReportNotFoundError as e:
         raise HTTPException(status_code=404, detail=str(e))
     return BatchReportRead(**batch_svc.to_read_dict(record))
+
+
+@router.post(
+    "/api/batch-reports/{batch_id}/evaluations/{student_id}/retry",
+    summary="重试单个学生的评价（失败后无需整批重来）",
+)
+async def retry_student_evaluation(
+    batch_id: int,
+    student_id: int,
+    body: dict = Body(default={}),
+    session: AsyncSession = Depends(get_session),
+) -> dict:
+    """根据已保存的共享内容，重新生成单个学生的评价并写回 BatchReport。
+
+    不重新执行代码分析/共享内容生成，只重跑该学生的评价步骤。
+    """
+    from backend.models import Student as StudentModel
+    from backend.models.batch_report import BatchReport as BatchReportModel
+    from backend.schemas.project import FileInfoSchema, ProjectMetaSchema, PyStructureSchema
+    from backend.schemas.student import StudentRead
+    from backend.services import code_analyzer
+    from backend.services.ai_orchestrator import AIOrchestrator
+    from backend.services.course_stage import resolve_course_stage
+    from backend.services.git_binding import GitBindingError, resolve_class_folder
+
+    try:
+        batch = await batch_svc.get_batch_report(session, batch_id)
+    except BatchReportNotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+    # 重建共享内容（用已保存的实际值，教师可能已手动编辑）
+    kp = _load_json(batch.knowledge_points, []) or []
+    content_items = _load_json(batch.content_items, []) or []
+    observations = _load_json(batch.observations, {}) or {}
+    shared = {
+        "knowledge_points": kp,
+        "content_items": content_items,
+        "ability_improvement": batch.ability_improvement or "",
+        "course_topic": batch.course_topic or "",
+    }
+
+    # 判断是否为纯图文模式
+    is_no_code = not batch.project_folder and bool(batch.course_description)
+    course_description = batch.course_description or "" if is_no_code else ""
+
+    # 重建 ProjectMeta（有代码时从快照/目录读取）
+    project_meta = None
+    if batch.project_folder:
+        from backend.models import Class as ClassModel
+        klass = await session.get(ClassModel, batch.class_id)
+        folder = batch.project_folder
+        if klass and klass.repo_path and klass.branch:
+            try:
+                folder = resolve_class_folder(klass, batch.project_folder).folder
+            except GitBindingError:
+                pass
+        try:
+            meta = code_analyzer.analyze_project(folder)
+            project_meta = ProjectMetaSchema(
+                folder=batch.project_folder,
+                entry_file=meta.entry_file,
+                project_type=meta.project_type,
+                language=meta.language,
+                course_title=meta.course_title or batch.course_topic,
+                all_files=[FileInfoSchema(**vars(f)) for f in meta.all_files],
+                py_files=[
+                    PyStructureSchema(
+                        path=s.path, language=s.language, imports=s.imports,
+                        from_imports=[{"module": m, "name": n} for m, n in s.from_imports],
+                        function_names=s.function_names, class_names=s.class_names,
+                        decorators=s.decorators, top_comment=s.top_comment,
+                        course_title=s.course_title, line_count=s.line_count,
+                        has_main_function=s.has_main_function,
+                    )
+                    for s in meta.py_files
+                ],
+                all_imports=meta.all_imports, total_lines=meta.total_lines,
+                warnings=meta.warnings,
+            )
+        except Exception as e:
+            log.warning("重试评价时项目扫描失败: %s", e)
+
+    # 课程阶段：优先前端覆盖，其次从目录/历史推断
+    stage_override = (body.get("course_stage") or "auto")
+    if stage_override == "auto":
+        from sqlalchemy import func as _func, select as _select
+        hist = await session.execute(
+            _select(_func.count()).where(BatchReportModel.class_id == batch.class_id)
+        )
+        stage = resolve_course_stage(batch.project_folder, int(hist.scalar() or 0), "auto")
+    else:
+        stage = resolve_course_stage(batch.project_folder, 0, stage_override)
+
+    # 学生信息
+    student_row = await session.get(StudentModel, student_id)
+    if student_row is None:
+        raise HTTPException(status_code=404, detail="学生不存在")
+    student = StudentRead(
+        id=student_row.id, name=student_row.name, gender=student_row.gender or "",
+        grade=student_row.grade or "", base_level=student_row.base_level,
+        characteristics=student_row.characteristics or [],
+        parent_contact=student_row.parent_contact or "", note=student_row.note or "",
+        class_id=student_row.class_id,
+        created_at=student_row.created_at, updated_at=student_row.updated_at,
+    )
+
+    per_student_obs = observations.get(str(student_id)) or observations.get(student_id) or batch.teacher_observation or ""
+
+    # 重新生成评价
+    try:
+        orchestrator = AIOrchestrator()
+        evaluation = await orchestrator.retry_evaluation(
+            student, shared,
+            project=project_meta,
+            teacher_observation=per_student_obs,
+            course_description=course_description,
+            course_stage=stage,
+        )
+    except Exception as e:
+        log.exception("重试学生评价失败: batch=%s student=%s", batch_id, student_id)
+        raise HTTPException(status_code=500, detail=f"重试失败: {e}")
+
+    # 写回 evaluations
+    evaluations = _load_json(batch.evaluations, {}) or {}
+    evaluations[str(student_id)] = {"name": student.name, "evaluation": evaluation}
+    await batch_svc.update_batch_report(session, batch_id, {
+        "evaluations": _json.dumps(evaluations, ensure_ascii=False),
+    })
+
+    return {
+        "student_id": student_id,
+        "student_name": student.name,
+        "evaluation": evaluation,
+    }
 
 
 @router.patch(

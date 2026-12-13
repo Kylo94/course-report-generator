@@ -23,13 +23,27 @@ const BatchReportView = {
               <span class="class-card-students">{{ c.student_count || 0 }} 人</span>
             </div>
             <div class="class-card-name" :title="c.name">{{ c.name }}</div>
-            <div class="class-card-enter">开始生成 →</div>
+            <div v-if="classSummaries[c.id] && classSummaries[c.id].lastTopic" class="class-card-meta">
+              上次：{{ classSummaries[c.id].lastTopic }}<span v-if="classSummaries[c.id].lastDate"> · {{ classSummaries[c.id].lastDate }}</span>
+            </div>
+            <div v-else class="class-card-meta muted">暂无生成记录</div>
+            <div class="class-card-enter-row">
+              <span class="class-card-enter">开始生成 →</span>
+              <span class="class-card-actions">
+                <el-button v-if="c.repo_path && c.branch" link type="primary" size="small"
+                  :loading="startingGitClassId === c.id" @click.stop="startFromGit(c.id)">分析最新提交</el-button>
+                <el-button v-if="classSummaries[c.id] && classSummaries[c.id].batchId" link size="small"
+                  @click.stop="openClassDraft(classSummaries[c.id].batchId)">
+                  继续草稿<span v-if="classSummaries[c.id].draftCount">（{{ classSummaries[c.id].draftCount }}）</span>
+                </el-button>
+              </span>
+            </div>
           </div>
         </div>
       </div>
 
       <!-- 编辑器主体 -->
-      <div v-else class="editor-layout" :class="{ 'workflow-single-column': workflowStep === 1 }">
+      <div v-else class="editor-layout">
         <!-- 左侧：共享内容编辑 -->
         <div class="editor-main">
 
@@ -51,16 +65,39 @@ const BatchReportView = {
               <el-step title="3. 检查修改" description="编辑共享与评价" />
               <el-step title="4. 选择导出" description="勾选并导出" />
             </el-steps>
+            <div v-if="bindingInfo" class="workflow-status-strip" :class="branchMismatch || bindingWarning ? 'is-warning' : 'is-ok'">
+              <span class="workflow-status-dot"></span>
+              <span class="workflow-status-main">
+                <b>{{ bindingInfo.repoName }} · {{ bindingInfo.branch }}</b>
+                <span v-if="workspaceStatus"> · 当前工作区：{{ workspaceStatus.current_branch || 'detached HEAD' }}</span>
+                <span v-else> · 工作区状态读取失败</span>
+                <span v-if="workspaceStatus && workspaceStatus.dirty"> · 有未提交改动</span>
+              </span>
+              <span v-if="bindingWarning" class="workflow-status-warning">{{ bindingWarning }}</span>
+              <span v-else-if="branchMismatch" class="workflow-status-warning">
+                {{ workspaceStatus && workspaceStatus.dirty ? '分支不一致且有未提交改动，请先处理改动' : '分支不一致，写回前请切换' }}
+              </span>
+              <span v-else class="workflow-status-ok">分支一致</span>
+              <el-button link size="small" @click="refreshWorkspaceStatus">刷新</el-button>
+              <el-button v-if="branchMismatch && workspaceStatus && !workspaceStatus.dirty" link type="warning" size="small"
+                @click="switchToBoundBranch">切换到绑定分支</el-button>
+            </div>
             <div class="workflow-nav">
               <el-button v-if="workflowStep > 1" size="small" @click="goPrevStep">← 上一步</el-button>
-              <el-button v-if="workflowStep === 3" size="small" @click="saveAllRecords" :loading="savingAll">
+              <el-button v-if="workflowStep === 3" size="small" @click="saveAllRecords()" :loading="savingAll">
                 💾 保存修改
               </el-button>
+              <span v-if="autosaveMessage" class="workflow-save-status" :class="{ 'is-dirty': autosaveDirty }">
+                {{ autosaveMessage }}
+              </span>
               <span class="workflow-spacer"></span>
               <el-button v-if="workflowStep < 4" size="small" type="primary"
-                :disabled="!canGoNext" @click="goNextStep">
+                :disabled="!canGoNext" :title="nextStepDisabledReason" @click="goNextStep">
                 下一步：{{ nextStepLabel }} →
               </el-button>
+            </div>
+            <div v-if="workflowStep < 4 && !canGoNext && nextStepDisabledReason" class="workflow-disabled-reason">
+              {{ nextStepDisabledReason }}
             </div>
           </el-card>
 
@@ -78,7 +115,7 @@ const BatchReportView = {
                 @click="chooseGitMode">
                 <div class="mode-icon">🌿</div>
                 <div class="mode-name">Git 分析（推荐）</div>
-                <div class="mode-desc">按班级绑定分支分析最近提交，自动生成课程目标并写回代码头部。</div>
+                <div class="mode-desc">按班级绑定分支分析最近提交，生成课程目标并识别课程名、日期与目录。</div>
               </div>
               <div class="workflow-mode-card" :class="{ 'is-active': dataSourceMode === 'text' }"
                 @click="chooseTextMode">
@@ -105,6 +142,13 @@ const BatchReportView = {
             </div>
             <div v-if="dataSourceMode === 'git' && bindingInfo" class="workflow-git-box">
               <div>🔗 已绑定：<b>{{ bindingInfo.repoName }} · {{ bindingInfo.branch }}</b></div>
+              <div class="git-prep-list">
+                <div v-for="item in gitPrepItems" :key="item.key" class="git-prep-item" :class="{ done: item.done }">
+                  <span class="git-prep-mark">{{ item.done ? '✓' : '·' }}</span>
+                  <span>{{ item.label }}</span>
+                  <span class="git-prep-note">{{ item.note }}</span>
+                </div>
+              </div>
               <div class="workflow-git-actions">
                 <el-button type="primary" plain :loading="objectivesLoading" @click="generateObjectives">
                   {{ objectivesLoading ? objectivesProgressText : '✨ 从提交生成目标' }}
@@ -112,6 +156,7 @@ const BatchReportView = {
                 <el-button v-if="objectivesResult" @click="showObjectivesDialog = true">
                   查看/编辑目标并写入代码
                 </el-button>
+                <el-button link type="info" @click="chooseManualMode">改用手动目录</el-button>
               </div>
               <div v-if="objectivesResult" class="workflow-result">
                 ✅ 已从提交推断 {{ objectivesResult.objectives.length }} 条目标；课程目录：
@@ -128,7 +173,7 @@ const BatchReportView = {
               <div class="preview-field">
                 <div class="preview-label">课程日期</div>
                 <el-date-picker v-model="config.course_date" type="date" placeholder="选择日期"
-                  value-format="YYYY-MM-DD" style="width:180px" @change="autoSaveShared" />
+                  value-format="YYYY-MM-DD" style="width:180px" @change="onCourseDateChanged" />
               </div>
               <div class="preview-field">
                 <div class="preview-label">课程名称</div>
@@ -140,9 +185,10 @@ const BatchReportView = {
             <div class="preview-section">
               <div class="preview-section-head">
                 <span>🎯 知识点预览</span>
-                <span class="preview-hint">最多 5 条，每条 ≤15 字；留空则由 AI 自动生成</span>
+                <span v-if="batchResults.length === 0" class="preview-hint">最多 5 条，每条 ≤15 字；留空则由 AI 自动生成</span>
+                <span v-else class="preview-hint">已生成草稿，如需修改请到第 3 步统一编辑</span>
               </div>
-              <div class="kp-tags">
+              <div v-if="batchResults.length === 0" class="kp-tags">
                 <el-tag v-for="(kp, i) in sharedContent.knowledge_points" :key="i"
                   closable :disable-transitions="false" @close="removeKp(i)">
                   {{ kp }}
@@ -154,6 +200,10 @@ const BatchReportView = {
                   :disabled="sharedContent.knowledge_points.length >= 5">
                   + 添加
                 </el-button>
+              </div>
+              <div v-else class="kp-tags">
+                <el-tag v-for="(kp, i) in sharedContent.knowledge_points" :key="i">{{ kp }}</el-tag>
+                <span v-if="sharedContent.knowledge_points.length === 0" class="workflow-hint">留空，将由 AI 自动生成</span>
               </div>
             </div>
 
@@ -199,6 +249,18 @@ const BatchReportView = {
                       maxlength="2000" show-word-limit
                       placeholder="详细描述本节课的内容、目标、知识点等，AI 将基于此生成报告" />
                   </el-form-item>
+                  <el-form-item label="课程阶段">
+                    <el-select v-model="config.course_stage" size="small" style="width:200px">
+                      <el-option label="自动识别（推荐）" value="auto" />
+                      <el-option label="启蒙阶段" value="beginner" />
+                      <el-option label="基础阶段" value="basic" />
+                      <el-option label="进阶阶段" value="advanced" />
+                      <el-option label="综合应用阶段" value="comprehensive" />
+                    </el-select>
+                    <div class="workflow-hint" style="margin-top:4px;">
+                      自动识别会从课程目录（Level 1/2/3）判断进度，决定评价措辞避免后期还写"打基础"
+                    </div>
+                  </el-form-item>
                   <el-form-item label="作业题型">
                     <el-radio-group v-model="config.homework_type" size="small">
                       <el-radio-button value="auto">🤖 自动</el-radio-button>
@@ -214,13 +276,24 @@ const BatchReportView = {
             <div class="workflow-export-bar">
               <span>将为 <strong style="color:#409eff;">{{ selectedGenerateIds.length }}</strong> 名学生生成报告</span>
               <el-button type="primary" class="btn-feature" @click="batchGenerate"
-                :loading="batchRunning" :disabled="!canGenerate">
+                :loading="batchRunning" :disabled="!canGenerate" :title="generateBlockReason">
                 🚀 生成报告
               </el-button>
             </div>
-            <div v-if="batchRunning || batchProgress === 100" style="margin-top:12px;">
-              <div class="workflow-progress-label">{{ batchProgressText || '正在生成...' }}</div>
-              <el-progress :percentage="batchProgress" :stroke-width="12" />
+            <div v-if="generateBlockReason" class="workflow-disabled-reason">{{ generateBlockReason }}</div>
+            <div v-if="batchRunning || batchProgressText" style="margin-top:12px;">
+              <div class="workflow-progress-row">
+                <span class="workflow-progress-label">{{ batchProgressText || '正在生成...' }}</span>
+                <span class="workflow-progress-meta">
+                  <span v-if="batchElapsed > 0">已用 {{ batchElapsed }} 秒</span>
+                  <el-button v-if="batchRunning && batchTaskId && !batchCancelling" size="mini" type="danger" plain
+                    @click="cancelBatchGenerate">取消生成</el-button>
+                  <span v-if="batchCancelling" class="workflow-cancelling">正在取消…</span>
+                </span>
+              </div>
+              <el-progress :percentage="batchProgress" :stroke-width="12"
+                :status="batchProgress === 100 ? 'success' : undefined" />
+              <div class="workflow-progress-hint">AI 生成较慢（可能 1-2 分钟），显示的是真实阶段进度；可随时取消。</div>
             </div>
             <div v-if="batchResults.length > 0" class="workflow-result">
               ✅ 已生成 {{ batchResults.length }} 份报告草稿，点「下一步」检查并修改。
@@ -370,29 +443,26 @@ const BatchReportView = {
             <template #header>
               <span>⭐ 学生评价（共 {{ batchResults.length }} 人）</span>
               <span style="float:right;display:flex;align-items:center;gap:10px;">
-                <el-checkbox v-model="selectAllExport" :indeterminate="exportIndeterminate"
-                  @change="onSelectAllExport" size="small">全选导出</el-checkbox>
-                <el-tag size="small" type="primary" effect="plain">已勾选 {{ selectedExportIds.length }} 人</el-tag>
                 <el-tag size="small" :type="allEvalSuccess ? 'success' : 'warning'">
                   {{ allEvalSuccess ? '全部成功' : successCount + '/' + batchResults.length + ' 成功' }}
                 </el-tag>
+                <span class="preview-hint">导出学生已在第 2 步确定</span>
               </span>
             </template>
             <el-alert v-if="!allEvalSuccess"
               title="部分学生评价生成失败，可手动填写或重新生成"
               type="warning" show-icon style="margin-bottom:12px" />
             <div v-for="(r, i) in batchResults" :key="r.student_id" style="margin-bottom:12px;
-              padding:12px;border:1px solid #e4e7ed;border-radius:6px;"
-              :style="exportChecked[r.student_id] ? '' : 'opacity:0.55;'">
+              padding:12px;border:1px solid #e4e7ed;border-radius:6px;">
               <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
-                <span style="display:flex;align-items:center;gap:8px;">
-                  <el-checkbox v-model="exportChecked[r.student_id]" @change="onExportCheckChange" />
-                  <strong>{{ r.student_name }}</strong>
-                </span>
+                <strong>{{ r.student_name }}</strong>
                 <span>
                   <el-tag v-if="r.error" type="danger" size="small" effect="plain">生成失败</el-tag>
                   <el-tag v-else-if="r.evaluation" type="success" size="small" effect="plain">已生成</el-tag>
                   <el-tag v-else size="info" effect="plain">待填写</el-tag>
+                  <el-button v-if="batchId && r.error" size="small" link type="warning"
+                    :loading="retryingStudentId === r.student_id"
+                    @click="retryEvaluation(r)">重试该生评价</el-button>
                   <el-button v-if="batchId" size="small" link type="primary"
                     @click="exportSingleReport(r)">导出报告</el-button>
                   <el-button v-if="batchId" size="small" link type="info"
@@ -429,17 +499,15 @@ const BatchReportView = {
 
           <!-- 第 4 步：选择学生并导出 -->
           <el-card v-if="workflowStep === 4" class="section-card workflow-step-card">
-            <template #header>第 4 步 · 选择学生并导出</template>
+            <template #header>第 4 步 · 确认并导出</template>
             <div class="workflow-hint">
-              勾选要导出的学生，生成 PDF + Word；全部成功后会自动回到班级列表。
+              导出学生已在第 2 步确定；这里只做确认。生成 PDF + Word 全部成功后会自动回到班级列表。
             </div>
             <div class="export-check-list">
               <div v-for="r in batchResults" :key="r.student_id" class="export-check-row">
-                <el-checkbox v-model="exportChecked[r.student_id]" :disabled="!!r.error"
-                  @change="onExportCheckChange">
-                  {{ r.student_name }}
-                </el-checkbox>
-                <el-tag v-if="r.error" type="danger" size="small" effect="plain">生成失败</el-tag>
+                <span class="export-name">{{ r.student_name }}</span>
+                <el-tag v-if="r.error" type="danger" size="small" effect="plain">生成失败，本次跳过</el-tag>
+                <el-tag v-else-if="!r.evaluation" type="warning" size="small" effect="plain">评价待填写，仍可导出</el-tag>
                 <el-tag v-else type="success" size="small" effect="plain">已生成</el-tag>
               </div>
               <div v-if="batchResults.length === 0" class="workflow-hint warn">
@@ -447,10 +515,10 @@ const BatchReportView = {
               </div>
             </div>
             <div class="workflow-export-bar">
-              <span>已勾选 <strong style="color:#409eff;">{{ selectedExportIds.length }}</strong> / {{ batchResults.length }} 人</span>
+              <span>第 2 步勾选的 {{ batchResults.length }} 名学生中，将导出 <strong style="color:#409eff;">{{ exportableResults.length }}</strong> 份；失败项自动跳过</span>
               <el-button type="primary" @click="exportReports"
-                :loading="exporting" :disabled="selectedExportIds.length === 0 || exporting">
-                📄 导出选中报告
+                :loading="exporting" :disabled="exportableResults.length === 0 || exporting">
+                📄 导出全部可导出报告
               </el-button>
             </div>
             <div v-if="exporting || exportProgress > 0" style="margin-top:12px;">
@@ -461,8 +529,8 @@ const BatchReportView = {
           </el-card>
         </div>
 
-        <!-- 右侧：公共设置（第 1 步隐藏，第 2 步起显示） -->
-        <div v-if="workflowStep > 1" class="editor-sidebar">
+        <!-- 右侧：公共设置（准备阶段即可确认） -->
+        <div v-if="config.class_id" class="editor-sidebar">
           <!-- 输出设置 -->
           <el-card class="section-card">
             <template #header>⚙️ 公共设置 · 输出</template>
@@ -478,8 +546,8 @@ const BatchReportView = {
                   <div class="sidebar-hint-row">导出会创建：<code>{{ outputSubdirHint }}</code></div>
                 </div>
               </div>
-              <div class="sidebar-hint" style="text-align:center;line-height:1.7;">
-                这里是对本课所有学生生效的公共设置；生成与导出按钮在左侧向导里。
+              <div class="sidebar-hint" style="line-height:1.7;">
+                生成前请在这里确认模板、目录和截图；生成后修改会自动保存到本课草稿，导出使用当前模板。
               </div>
             </div>
           </el-card>
@@ -742,6 +810,17 @@ const BatchReportView = {
       dataSourceMode: 'manual',
       exportProgress: 0,
       exportProgressText: '',
+      // 课程日期是否已被教师手动修改（手动后 Git 自动识别不再覆盖）
+      courseDateManuallyEdited: false,
+      courseAutoIdentified: false,
+
+      // 真实自动保存状态
+      autoSaveIntervalSeconds: 30,
+      autosaveDirty: false,
+      autosaveStatus: 'idle',
+      autosaveLastSavedAt: null,
+      _autoSaveTimer: null,
+      _autosavePending: false,
 
       // 共享内容
       sharedContent: {
@@ -798,6 +877,7 @@ const BatchReportView = {
         course_description: '',
         project_folder: '',
         homework_type: 'auto',  // PR1：作业题型 (qa/fill/fix/auto)
+        course_stage: 'auto',   // 课程阶段：auto 自动识别 / beginner/basic/advanced/comprehensive 手动覆盖
         teacher_observation: '',
         template_id: 'classic',
         output_dir: '',
@@ -807,12 +887,20 @@ const BatchReportView = {
         homework_screenshots: [],
       },
       classList: [],
+      classSummaries: {},
+      startingGitClassId: null,
       templateList: [],
       screenshotUploading: false,
       screenshotCategory: 'code',
       batchRunning: false,
       batchProgress: 0,
       batchProgressText: '',
+      batchTaskId: null,
+      batchElapsed: 0,
+      batchCancelling: false,
+      _batchPollTimer: null,
+      _batchStartAt: 0,
+      retryingStudentId: null,
       firstStudentId: null,
       studentList: [],
       batchResults: [],
@@ -879,8 +967,8 @@ const BatchReportView = {
     },
     branchMismatch() {
       const info = this.bindingInfo;
-      return !!(info && this.workspaceStatus && this.workspaceStatus.current_branch
-        && this.workspaceStatus.current_branch !== info.branch);
+      return !!(info && this.workspaceStatus
+        && (!this.workspaceStatus.current_branch || this.workspaceStatus.current_branch !== info.branch));
     },
     workspaceBranches() {
       const repo = this.workspaceRepos.find(r => r.path === this.workspaceRepoPath);
@@ -908,36 +996,70 @@ const BatchReportView = {
         .filter(s => !this.generateChecked[s.id])
         .map(s => s.id);
     },
+    generateBlockReason() {
+      if (!this.config.class_id) return '请先选择班级';
+      if (this.batchRunning) return '正在生成中，请稍候';
+      if (this.selectedGenerateIds.length === 0) return '请先勾选至少一名到课学生';
+      if (this.isNoCode && !String(this.config.course_description || '').trim()) return '请先填写课程描述';
+      return '';
+    },
     canGenerate() {
-      if (!this.config.class_id || this.batchRunning) return false;
-      if (this.selectedGenerateIds.length === 0) return false;
-      if (this.isNoCode && !String(this.config.course_description || '').trim()) return false;
-      return true;
+      return !this.generateBlockReason;
     },
-    /** 勾选导出的学生 ID 列表（过滤生成失败的） */
+    /** 第 2 步勾选生成且未失败的学生；导出范围以此为准，不再 repeat 勾选 */
+    exportableResults() {
+      return this.batchResults.filter(r => !r.error);
+    },
+    /** 兼容旧代码：按生成结果推导，不再依赖导出勾选 */
     selectedExportIds() {
-      return this.batchResults
-        .filter(r => !r.error && this.exportChecked[r.student_id])
-        .map(r => r.student_id);
+      return this.exportableResults.map(r => r.student_id);
     },
-    canGoNext() {
+    gitPrepItems() {
+      const analysisDone = !!this.objectivesResult;
+      const infoDone = !!this.courseAutoIdentified && !!String(this.config.course_topic || '').trim();
+      const writeDone = !!this.writeHeaderResult && !!this.writeHeaderResult.file;
+      return [
+        { key: 'analysis', label: '分析提交', done: analysisDone, note: analysisDone ? '已完成' : '未完成' },
+        { key: 'info', label: '课程名/日期/目录', done: infoDone, note: infoDone ? this.config.course_topic : '待识别' },
+        { key: 'write', label: '写回代码头部', done: writeDone, note: writeDone ? '已写回' : '可选，可跳过' },
+      ];
+    },
+    nextStepDisabledReason() {
       if (this.workflowStep === 1) {
-        if (!this.config.class_id) return false;
+        if (!this.config.class_id) return '请先选择班级';
         if (this.dataSourceMode === 'text') {
-          return !!String(this.config.course_description || '').trim();
+          return String(this.config.course_description || '').trim() ? '' : '请先填写课程描述';
         }
         // 兼容：在第 2 步折叠区单独勾选「纯图文」的老用法
-        if (this.isNoCode) return true;
-        if (this.dataSourceMode === 'git') return !!this.bindingInfo;
-        return !!String(this.config.project_folder || '').trim();
+        if (this.isNoCode) return '';
+        if (this.dataSourceMode === 'git') {
+          if (!this.bindingInfo) return '该班级未绑定仓库/分支，请改用手动目录或到班级管理绑定';
+          if (!this.objectivesResult) return '请先点「从提交生成目标」完成分析';
+          if (!this.courseAutoIdentified || !String(this.config.course_topic || '').trim()) {
+            return '请确认课程名和日期后再生成';
+          }
+          return '';
+        }
+        return String(this.config.project_folder || '').trim() ? '' : '请先选择项目文件夹';
       }
       if (this.workflowStep === 2 || this.workflowStep === 3) {
-        return this.batchResults.length > 0;
+        return this.batchResults.length > 0 ? '' : '请先生成报告草稿';
       }
-      return false;
+      return '';
+    },
+    canGoNext() {
+      return this.workflowStep < 4 && !this.nextStepDisabledReason;
     },
     nextStepLabel() {
       return ['', '预览并生成', '检查修改', '选择导出'][this.workflowStep] || '';
+    },
+    autosaveMessage() {
+      if (!this.batchId) return '';
+      if (this.autosaveStatus === 'saving') return '正在自动保存...';
+      if (this.autosaveStatus === 'error') return '自动保存失败，请点「保存修改」重试';
+      if (this.autosaveDirty) return '有未保存修改，将自动保存';
+      if (this.autosaveLastSavedAt) return '已自动保存 ' + this.autosaveLastSavedAt;
+      return '';
     },
     /** AI 已生成共享内容（或从历史批量报告加载）后才展示编辑卡片 */
     sharedGenerated() {
@@ -950,13 +1072,36 @@ const BatchReportView = {
     },
   },
 
+  watch: {
+    sharedContent: { deep: true, handler: 'markAutosaveDirty' },
+    batchResults: { deep: true, handler: 'markAutosaveDirty' },
+    'config.course_date': 'markAutosaveDirty',
+    'config.course_topic': 'markAutosaveDirty',
+    'config.course_description': 'markAutosaveDirty',
+    'config.teacher_observation': 'markAutosaveDirty',
+    'config.homework_type': 'markAutosaveDirty',
+    'config.template_id': 'markAutosaveDirty',
+    'config.screenshot_paths': { deep: true, handler: 'markAutosaveDirty' },
+    'config.run_screenshots': { deep: true, handler: 'markAutosaveDirty' },
+    'config.code_screenshots': { deep: true, handler: 'markAutosaveDirty' },
+    'config.homework_screenshots': { deep: true, handler: 'markAutosaveDirty' },
+  },
+
+  beforeUnmount() {
+    this._stopAutoSaveTimer();
+    this._stopBatchPolling();
+  },
+
   async mounted() {
     this.Router = Router;
     await this.loadClasses();
+    await this.loadClassSummaries();
     await this.loadTemplates();
     // 加载系统设置，预填项目目录 + 输出目录
     await this._loadDefaultProjectDir();
     await this._loadDefaultOutputDir();
+    await this._loadAutoSaveSetting();
+    this._startAutoSaveTimer();
     // 检查是否通过 URL 参数加载已有批量报告
     const params = Router.getParams();
     if (params.id) {
@@ -972,6 +1117,48 @@ const BatchReportView = {
         this.classList = result.items || [];
       } catch (e) {
         this.$message.error('加载班级列表失败: ' + e.message);
+      }
+    },
+
+    async loadClassSummaries() {
+      const map = {};
+      await Promise.all(this.classList.map(async c => {
+        try {
+          const [latest, drafts] = await Promise.all([
+            API.batchReports.list(c.id, { page: 1, page_size: 1 }),
+            API.batchReports.list(c.id, { status: 'draft', page: 1, page_size: 1 }),
+          ]);
+          const first = (latest.items || [])[0] || null;
+          map[c.id] = {
+            batchId: first ? first.id : null,
+            lastTopic: first ? (first.course_topic || '未命名课程') : '',
+            lastDate: first ? (first.course_date || '') : '',
+            draftCount: drafts.total || 0,
+          };
+        } catch (_) {
+          map[c.id] = {};
+        }
+      }));
+      this.classSummaries = map;
+    },
+
+    openClassDraft(batchId) {
+      if (!batchId) return;
+      this.Router.navigate('batch?id=' + batchId);
+    },
+
+    async startFromGit(classId) {
+      this.startingGitClassId = classId;
+      try {
+        await this.onClassSelected(classId);
+        if (!this.bindingInfo) {
+          this.$message.warning('该班级未绑定仓库/分支，请先到班级管理绑定');
+          return;
+        }
+        this.dataSourceMode = 'git';
+        await this.generateObjectives();
+      } finally {
+        this.startingGitClassId = null;
       }
     },
 
@@ -1003,12 +1190,9 @@ const BatchReportView = {
       await this.loadClasses();
       this.config.class_id = classId;
       this.workflowStep = 1;
-      this.exportProgress = 0;
-      this.exportProgressText = '';
       this.dataSourceMode = this.bindingInfo ? 'git' : 'manual';
-      this.batchResults = [];
-      this.observations = {};
-      this.resetSharedContent();
+      // 清空上一节课残留的生成状态：日期/名称/进度/草稿，避免第 2 步沿用旧记录
+      this.resetLessonState();
       this.loadFirstStudentId(classId);
       // 已绑定分支的班级：把项目文件夹切到该班级绑定的仓库工程根目录
       this._applyClassRepoRoot(classId);
@@ -1204,16 +1388,61 @@ const BatchReportView = {
     backToClassList() {
       this.config.class_id = null;
       this.selectedClassId = null;
+      this.workflowStep = 1;
+      // 清空上一节课残留的生成状态
+      this.resetLessonState();
+      this.loadClassSummaries();
+    },
+
+    /**
+     * 重置「一节课」的生成状态。进入班级、返回班级列表时调用，
+     * 保证每次生成都从干净的初始状态开始，不沿用上一次的课程名/日期/进度/草稿。
+     */
+    resetLessonState() {
+      this._stopBatchPolling();
       this.batchId = null;
       this.batchResults = [];
-      this.observations = {};
-      this.workflowStep = 1;
+      this.batchProgress = 0;
+      this.batchProgressText = '';
+      this.batchRunning = false;
+      this.batchTaskId = null;
+      this.batchElapsed = 0;
+      this.batchCancelling = false;
       this.exportProgress = 0;
       this.exportProgressText = '';
+      this.exporting = false;
+      this.exportChecked = {};
+      this.selectAllExport = true;
+      this.observations = {};
       this.objectivesResult = null;
       this.objectivesError = '';
+      this.objectivesCommentDraft = '';
       this.writeHeaderResult = null;
+      this.showPreviewDialog = false;
+      this.previewHtml = '';
+      this.previewError = '';
+      // 课程名/日期回到默认值，等第 1 步 Git 分析后自动识别
+      this.config.course_topic = '';
+      this.config.course_date = new Date().toISOString().slice(0, 10);
+      this.courseDateManuallyEdited = false;
+      this.courseAutoIdentified = false;
+      this.autosaveDirty = false;
+      this.autosaveStatus = 'idle';
+      this.autosaveLastSavedAt = null;
+      this._autosavePending = false;
+      this.config.course_description = '';
+      this.config.teacher_observation = '';
+      this.config.course_stage = 'auto';
+      // 目录也重置：进班级后由 _applyClassRepoRoot 重新定位到绑定仓库根
+      this.config.project_folder = '';
+      this.objectivesFolderKey = null;
       this.resetSharedContent();
+    },
+
+    /** 课程日期被教师手动修改：标记为手动，后续 Git 分析不再覆盖 */
+    onCourseDateChanged() {
+      this.courseDateManuallyEdited = true;
+      this.autoSaveShared();
     },
 
     /** 彻底退出工作台，回到首页 */
@@ -1361,6 +1590,54 @@ const BatchReportView = {
       } catch (_) { /* 静默失败，不影响主流程 */ }
     },
 
+    async _loadAutoSaveSetting() {
+      try {
+        const s = await API.settings.get();
+        const sec = Number(s.auto_save_interval_seconds);
+        if (Number.isFinite(sec) && sec >= 10 && sec <= 120) {
+          this.autoSaveIntervalSeconds = sec;
+        }
+      } catch (_) { /* 使用默认 30 秒 */ }
+    },
+
+    _startAutoSaveTimer() {
+      this._stopAutoSaveTimer();
+      const sec = Math.max(10, Number(this.autoSaveIntervalSeconds) || 30);
+      this._autoSaveTimer = setInterval(() => {
+        if (!this.batchId || !this.autosaveDirty) return;
+        if (this.savingAll || this.batchRunning || this.exporting) return;
+        this.saveAllRecords(true);
+      }, sec * 1000);
+    },
+
+    _stopAutoSaveTimer() {
+      if (this._autoSaveTimer) {
+        clearInterval(this._autoSaveTimer);
+        this._autoSaveTimer = null;
+      }
+    },
+
+    markAutosaveDirty() {
+      if (!this.batchId) return;
+      this.autosaveDirty = true;
+      if (this.autosaveStatus === 'saving') {
+        this._autosavePending = true;
+      } else {
+        this.autosaveStatus = 'dirty';
+      }
+    },
+
+    markAutosaveSaved() {
+      if (this._autosavePending) {
+        this._autosavePending = false;
+        this.autosaveStatus = 'dirty';
+        return;
+      }
+      this.autosaveDirty = false;
+      this.autosaveStatus = 'saved';
+      this.autosaveLastSavedAt = new Date().toLocaleTimeString('zh-CN', { hour12: false });
+    },
+
     /**
      * 生成目标前自动对齐工作区分支：
      * - 班级未绑定仓库/分支：无需处理；
@@ -1449,9 +1726,22 @@ const BatchReportView = {
         });
         // 若提交分析推断出了具体课程目录，把工作台也切过去，
         // 避免后续写入注释和生成报告仍从仓库根目录读取。
+        // 课程名称：优先用 Git 提交分析出的 course_title（AI 从提交信息提取，最准确）。
+        // 用户若已手动填写则不覆盖；清空状态后每次都能重新识别。
+        const aiTitle = this.objectivesResult.course_title;
+        if (!this.config.course_topic && aiTitle) {
+          this.config.course_topic = String(aiTitle).slice(0, 10);
+        }
+        // 课程日期：用本次分析对应的最后一次提交日期（YYYY-MM-DD），用户可再手动修改。
+        const commitDate = this.objectivesResult.last_commit && this.objectivesResult.last_commit.date;
+        if (commitDate && !this.courseDateManuallyEdited) {
+          this.config.course_date = String(commitDate).slice(0, 10);
+        }
+        this.courseAutoIdentified = true;
         const lessonFolder = this.objectivesResult.lesson_folder;
         if (lessonFolder && lessonFolder !== this.config.project_folder) {
           this.config.project_folder = lessonFolder;
+          // 课程名仍为空时，退回从目录名推断
           this._autoFillCourseName(lessonFolder);
           await this._autoUploadScreenshots(lessonFolder);
         }
@@ -1754,81 +2044,173 @@ const BatchReportView = {
         existingContent.vocabulary = this.sharedContent.vocabulary;
       }
 
+      const payload = {
+        class_id: this.config.class_id,
+        course_date: this.config.course_date,
+        course_topic: this.config.course_topic,
+        course_description: this.config.course_description,
+        is_no_code: this.isNoCode,
+        project_folder: this.isNoCode ? '' : this.config.project_folder,
+        teacher_observation: this.config.teacher_observation || '',
+        observations: this.observations,
+        excluded_student_ids: this.excludedStudentIds,
+        create_vocabulary: this.createVocabulary,
+        homework_type: this.config.homework_type || 'auto',  // PR1
+        course_stage: this.config.course_stage || 'auto',
+        template_id: this.config.template_id,
+        output_dir: this.config.output_dir || null,
+        auto_export: false,
+        screenshot_paths: this.config.screenshot_paths,
+        run_screenshots: this.config.run_screenshots,
+        code_screenshots: this.config.code_screenshots,
+        homework_screenshots: this.config.homework_screenshots,
+        existing_content: Object.keys(existingContent).length > 0 ? existingContent : null,
+      };
+
       this.batchRunning = true;
-      this.batchProgress = 5;
-      this.batchProgressText = '正在生成共享内容...';
+      this.batchProgress = 1;
+      this.batchProgressText = '正在启动生成任务…';
       this.batchResults = [];
+      this.batchCancelling = false;
+      this._batchStartAt = Date.now();
+      this.batchElapsed = 0;
 
       try {
-        const progressTimer = setInterval(() => {
-          if (this.batchProgress < 90) {
-            this.batchProgress += Math.floor(Math.random() * 8) + 2;
-            if (this.batchProgress > 85) {
-              this.batchProgressText = '正在保存报告...';
-            }
-          }
-        }, 2000);
+        // 启动后台任务（真实阶段进度，可取消）
+        const started = await API.reports.batchGenerateAsync(payload);
+        this.batchTaskId = started.task_id;
+        this.batchProgressText = started.students_total
+          ? `已排队，共 ${started.students_total} 名学生…` : '已排队…';
 
-        const result = await API.reports.batchGenerate({
-          class_id: this.config.class_id,
-          course_date: this.config.course_date,
-          course_topic: this.config.course_topic,
-          course_description: this.config.course_description,
-          is_no_code: this.isNoCode,
-          project_folder: this.isNoCode ? '' : this.config.project_folder,
-          teacher_observation: this.config.teacher_observation || '',
-          observations: this.observations,
-          excluded_student_ids: this.excludedStudentIds,
-          create_vocabulary: this.createVocabulary,
-          homework_type: this.config.homework_type || 'auto',  // PR1
-          template_id: this.config.template_id,
-          output_dir: this.config.output_dir || null,
-          auto_export: false,
-          screenshot_paths: this.config.screenshot_paths,
-          run_screenshots: this.config.run_screenshots,
-          code_screenshots: this.config.code_screenshots,
-          homework_screenshots: this.config.homework_screenshots,
-          existing_content: Object.keys(existingContent).length > 0 ? existingContent : null,
-        });
+        // 轮询真实进度，直到任务结束
+        const result = await this._pollBatchTask();
+        if (!result) return; // 已取消 / 已中断
 
-        clearInterval(progressTimer);
-        this.batchProgress = 100;
-        this.batchProgressText = '完成';
-        this.batchResults = result.results || [];
-        this.initExportChecked();
-        this.batchId = result.batch_id || null;
-        this.classInfo = result.class_name || '';
-
-        // 填充共享内容（从 batch 记录加载共享字段）
-        if (this.batchId) {
-          await this.loadSharedFromBatch(this.batchId);
-        }
-
-        // 生成成功直接引导到「检查修改」步骤
-        if (this.workflowStep === 2) this.workflowStep = 3;
-
-        if (result.success === result.total) {
-          this.$message.success(`🎉 全部 ${result.total} 份报告生成成功`);
-        } else {
-          this.$message.warning(`生成完成：${result.success} 成功，${result.failed} 失败，可手动编辑评价`);
-        }
+        await this._applyBatchResult(result);
       } catch (e) {
         this.batchProgress = 0;
         this.batchProgressText = '';
         this.$message.error('批量生成失败: ' + e.message);
       } finally {
         this.batchRunning = false;
+        this._stopBatchPolling();
+      }
+    },
+
+    /** 轮询后台任务进度，返回最终结果；取消返回 null */
+    _pollBatchTask() {
+      return new Promise((resolve, reject) => {
+        const tick = async () => {
+          try {
+            // 更新已用时间
+            if (this._batchStartAt) {
+              this.batchElapsed = Math.floor((Date.now() - this._batchStartAt) / 1000);
+            }
+            const s = await API.reports.batchTaskStatus(this.batchTaskId);
+            this.batchProgress = s.percent || 0;
+            this.batchProgressText = s.message || '正在生成...';
+
+            if (s.status === 'done') {
+              resolve(s.result || {});
+              return;
+            }
+            if (s.status === 'cancelled') {
+              this.$message.warning('已取消生成');
+              this.batchProgress = 0;
+              this.batchProgressText = '';
+              resolve(null);
+              return;
+            }
+            if (s.status === 'failed') {
+              reject(new Error(s.error || '后台生成失败'));
+              return;
+            }
+            // 仍在运行，继续轮询（1 秒一次）
+            this._batchPollTimer = setTimeout(tick, 1000);
+          } catch (e) {
+            reject(e);
+          }
+        };
+        this._batchPollTimer = setTimeout(tick, 400);
+      });
+    },
+
+    _stopBatchPolling() {
+      if (this._batchPollTimer) {
+        clearTimeout(this._batchPollTimer);
+        this._batchPollTimer = null;
+      }
+    },
+
+    async cancelBatchGenerate() {
+      if (!this.batchTaskId || this.batchCancelling) return;
+      this.batchCancelling = true;
+      try {
+        await API.reports.batchTaskCancel(this.batchTaskId);
+        this.batchProgressText = '正在取消，请稍候…';
+      } catch (e) {
+        this.$message.error('取消失败: ' + e.message);
+        this.batchCancelling = false;
+      }
+    },
+
+    /** 把后台任务结果应用到工作台（生成成功后的公共收尾逻辑） */
+    async _applyBatchResult(result) {
+      this.batchProgress = 100;
+      this.batchProgressText = '完成';
+      this.batchResults = result.results || [];
+      this.initExportChecked();
+      this.batchId = result.batch_id || null;
+      this.classInfo = result.class_name || '';
+
+      if (this.batchId) {
+        await this.loadSharedFromBatch(this.batchId);
+        this.markAutosaveSaved();
+      }
+
+      if (this.workflowStep === 2) this.workflowStep = 3;
+
+      const success = result.success || 0;
+      const total = result.total || 0;
+      if (success === total) {
+        this.$message.success(`🎉 全部 ${total} 份报告生成成功`);
+      } else {
+        this.$message.warning(`生成完成：${success} 成功，${(result.failed || 0)} 失败，可手动编辑评价`);
+      }
+    },
+
+    /** 单个学生评价失败后重试（无需整批重来） */
+    async retryEvaluation(r) {
+      if (!this.batchId || this.retryingStudentId !== null) return;
+      this.retryingStudentId = r.student_id;
+      try {
+        const res = await API.reports.retryEvaluation(this.batchId, r.student_id, {
+          course_stage: this.config.course_stage || 'auto',
+        });
+        // 更新本地结果，清除错误标记
+        const target = this.batchResults.find(x => x.student_id === r.student_id);
+        if (target) {
+          target.evaluation = res.evaluation || '';
+          target.error = null;
+        }
+        this.$message.success(`已重新生成 ${res.student_name || r.student_name} 的评价`);
+      } catch (e) {
+        this.$message.error('重试失败: ' + e.message);
+      } finally {
+        this.retryingStudentId = null;
       }
     },
 
     // ===== 保存全部记录（批量更新 evaluations + 共享内容） =====
-    async saveAllRecords() {
+    async saveAllRecords(silent = false) {
       if (!this.batchId) {
-        this.$message.warning('没有可保存的批量报告');
+        if (!silent) this.$message.warning('没有可保存的批量报告');
         return;
       }
+      if (this.savingAll) return;
       this.savingAll = true;
       this.savingAllCount = 0;
+      this.autosaveStatus = 'saving';
       try {
         // 构建 evaluations 字典 { student_id: { name, evaluation } }
         const evaluations = {};
@@ -1841,6 +2223,7 @@ const BatchReportView = {
         // 同时保存共享内容和截图
         const updateData = {
           evaluations,
+          template_id: this.config.template_id,
           course_date: this.config.course_date,
           course_topic: this.config.course_topic,
           course_description: this.config.course_description,
@@ -1857,9 +2240,11 @@ const BatchReportView = {
         };
         await API.batchReports.update(this.batchId, updateData);
         this.savingAllCount = this.batchResults.length;
-        this.$message.success(`已保存全部内容（含共享信息）`);
+        this.markAutosaveSaved();
+        if (!silent) this.$message.success('已保存全部内容（含共享信息）');
       } catch (e) {
-        this.$message.error('保存失败: ' + e.message);
+        this.autosaveStatus = 'error';
+        if (!silent) this.$message.error('保存失败: ' + e.message);
       } finally {
         this.savingAll = false;
       }
@@ -1874,6 +2259,7 @@ const BatchReportView = {
       console.log('[autoSaveShared] 准备保存 homework.goal =', hwGoal);
       try {
         await API.batchReports.update(this.batchId, {
+          template_id: this.config.template_id,
           course_date: this.config.course_date,
           course_topic: this.config.course_topic,
           course_description: this.config.course_description,
@@ -2030,9 +2416,10 @@ const BatchReportView = {
     },
 
     async exportReports() {
-      const ids = this.selectedExportIds;
+      const rows = this.exportableResults;
+      const ids = rows.map(r => r.student_id);
       if (ids.length === 0 || !this.batchId) {
-        this.$message.warning('没有勾选可导出的学生');
+        this.$message.warning('没有可导出的学生');
         return;
       }
       await this.autoSaveShared();
@@ -2049,7 +2436,7 @@ const BatchReportView = {
         this.exportProgress = Math.round((done / total) * 100);
       };
       for (const sid of ids) {
-        const r = this.batchResults.find(x => x.student_id === sid);
+        const r = rows.find(x => x.student_id === sid);
         const name = r ? r.student_name : String(sid);
         this.exportProgressText = `正在导出 ${name} 的 PDF（${done + 1}/${total}）...`;
         try {
@@ -2162,7 +2549,13 @@ const BatchReportView = {
         this.config.course_description = batch.course_description || '';
         this.config.project_folder = batch.project_folder || '';
         this.isNoCode = !batch.project_folder && !!batch.course_description;
-        this.dataSourceMode = this.isNoCode ? 'text' : 'manual';
+        const hasBranchSource = !!(batch.ai_meta && (
+          batch.ai_meta.source_branch
+          || (batch.ai_meta.code_analysis && batch.ai_meta.code_analysis.source_branch)
+        ));
+        this.dataSourceMode = hasBranchSource ? 'git' : (this.isNoCode ? 'text' : 'manual');
+        this.courseDateManuallyEdited = true;
+        this.courseAutoIdentified = !!String(this.config.course_topic || '').trim();
         this.config.template_id = batch.template_id || 'classic';
         this.config.teacher_observation = batch.teacher_observation || '';
         this.batchId = batch.id;
@@ -2188,10 +2581,20 @@ const BatchReportView = {
         }
         if (batch.homework) this.sharedContent.homework = batch.homework;
 
-        // 从 evaluations 恢复 batchResults
-        if (batch.evaluations && this.studentList.length > 0) {
-          this.batchResults = this.studentList.map(s => {
-            const saved = batch.evaluations[String(s.id)] || {};
+        // 从 evaluations 恢复 batchResults：只恢复当时真正生成过的学生，
+        // 避免把后来新增或未勾选的学生当成已生成报告误导出。
+        let evaluationMap = batch.evaluations || {};
+        if (typeof evaluationMap === 'string') {
+          try { evaluationMap = JSON.parse(evaluationMap); } catch (_) { evaluationMap = {}; }
+        }
+        const generatedIds = Object.keys(evaluationMap)
+          .map(k => Number(k))
+          .filter(n => Number.isFinite(n));
+        const generatedSet = new Set(generatedIds);
+        this.batchResults = this.studentList
+          .filter(s => generatedSet.has(s.id))
+          .map(s => {
+            const saved = evaluationMap[String(s.id)] || {};
             return {
               student_id: s.id,
               student_name: s.name,
@@ -2199,14 +2602,18 @@ const BatchReportView = {
               error: null,
             };
           });
-          this.initExportChecked();
-        }
+        const generateChecked = {};
+        for (const s of this.studentList) generateChecked[s.id] = generatedSet.has(s.id);
+        this.generateChecked = generateChecked;
+        this.initExportChecked();
+        this.workflowStep = this.batchResults.length > 0 ? 3 : 2;
 
         // PR3: 恢复每学生展示图
         if (batch.student_showcase_photos && typeof batch.student_showcase_photos === 'object') {
           this.showcasePhotos = { ...batch.student_showcase_photos };
         }
 
+        this.markAutosaveSaved();
         this.$message.success('已加载批量报告');
       } catch (e) {
         this.$message.error('加载批量报告失败: ' + e.message);

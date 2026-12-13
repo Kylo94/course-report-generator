@@ -26,9 +26,20 @@ from backend.services.code_analyzer import (
     HOMEWORK_GUIDANCE_PATTERNS,
     SECTION_START_PATTERNS,
 )
+from backend.services.course_stage import CourseStage
 from backend.utils.logger import get_logger
 
 log = get_logger(__name__)
+
+
+def _stage_section(stage: CourseStage | None) -> str:
+    """把课程阶段判断转成 prompt 段落；阶段判断优先于学生档案里的静态基础水平。"""
+    if not stage:
+        return ""
+    return (
+        "\n【课程阶段判断（以此为准，优先级高于学生档案里的入学基础水平）】\n"
+        f"{stage.context_line()}\n"
+    )
 
 
 def _strip_think_blocks(text: str) -> str:
@@ -447,6 +458,7 @@ class AIConversation:
         knowledge_points: list[str],
         entry_comment: str,
         project_type: str,
+        course_stage: CourseStage | None = None,
     ) -> tuple[list[dict], str]:
         """基于记忆生成内容概述和能提。"""
         kp_str = "、".join(knowledge_points)
@@ -456,7 +468,7 @@ class AIConversation:
 知识点：{kp_str}
 项目类型：{project_type}
 入口注释：{entry_comment}
-
+{_stage_section(course_stage)}
 【代码中实际存在的函数/API/方法清单（只能引用以下名称，禁止编造）】
 {self._code_refs}
 
@@ -468,6 +480,7 @@ class AIConversation:
 2. **禁止引用代码中不存在的内容**。只引用上方清单中列出的真实代码元素。
 3. 直接陈述技术内容。不要写"家长可以让孩子""家长可以问孩子"等指导语。
 4. 最后写一段 **40-100 字**的"能力提升"，围绕每个知识点逐条展开。
+5. "能力提升"措辞要符合课程阶段：进阶/综合应用阶段（课程后期）应写能力深化、综合运用与解决复杂问题，不要写"打基础""初步接触""入门"等入门期表述。
 
 输出 JSON：
 {{
@@ -657,6 +670,7 @@ class AIConversation:
         teacher_observation: str,
         entry_comment: str,
         course_content_context: str = "",
+        course_stage: CourseStage | None = None,
     ) -> str:
         """基于记忆生成个性化学生评价。
 
@@ -677,12 +691,12 @@ class AIConversation:
         prompt = f"""根据你阅读的代码和知识点，为该学生写学习评价。
 
 【学生信息】
-姓名：{student_name}，{student_age}岁，{student_level}水平
+姓名：{student_name}，{student_age}岁，入学基础档案：{student_level}（仅为入学记录，不代表当前水平，请以课程阶段为准）
 性格：{student_characteristics}
 知识点：{kp_str}
 课堂表现：{teacher_observation}
 入口注释：{entry_comment}{user_content_section}
-
+{_stage_section(course_stage)}
 【代码中实际存在的函数/API/方法清单（只能引用以下名称，禁止编造）】
 {self._code_refs}
 
@@ -696,6 +710,7 @@ class AIConversation:
 - 自然一段话：学了什么（引用 1 个具体函数名）→ 怎么学的 → 课堂练习做得怎么样 → 总结
 - **不评价课后作业**：作业是课后完成的，评价时还不知道完成情况，不要提及作业
 - 如果有【本节课内容/笔记】，评价中可参考这些内容来描述学习表现
+- **评价措辞必须符合课程阶段**：若本节处于进阶/综合应用阶段（课程后期），必须按学生已具备基础来写，描述其在已有能力上的提升与综合运用；严禁出现"入门阶段""刚打基础""打下基础""初步接触""起步阶段"等入门期话术，即使入学基础档案写的是"入门"也不得据此判断当前水平
 - 用「{pronoun}」指代学生
 - 语气亲切自然、内容具体
 - 避免"上课认真""积极举手""表现良好"等空话
@@ -798,6 +813,7 @@ class AIConversation:
         knowledge_points: list[str],
         course_topic: str,
         course_description: str,
+        course_stage: CourseStage | None = None,
     ) -> tuple[list[dict], str]:
         """纯图文模式：基于课程描述生成内容概述和能力提升。"""
         kp_str = "、".join(knowledge_points)
@@ -810,7 +826,7 @@ class AIConversation:
 {course_description}
 
 知识点：{kp_str}
-
+{_stage_section(course_stage)}
 要求：
 1. 每个知识点写一段 **40-60 字**的描述，格式：
    - 这节课做了什么（引用课程描述中实际提到的内容）
@@ -819,6 +835,7 @@ class AIConversation:
 2. **禁止编造课程描述中没有的内容**
 3. 直接陈述技术内容。不要写"家长可以让孩子""家长可以问孩子"等指导语。
 4. 最后写一段 **40-100 字**的"能力提升"，围绕每个知识点逐条展开。
+5. "能力提升"措辞要符合课程阶段：进阶/综合应用阶段（课程后期）应写能力深化、综合运用与解决复杂问题，不要写"打基础""初步接触""入门"等入门期表述。
 
 输出 JSON：
 {{
@@ -995,6 +1012,7 @@ class AIConversation:
         course_topic: str,
         course_description: str,
         course_content_context: str = "",
+        course_stage: CourseStage | None = None,
     ) -> str:
         """纯图文模式：基于课程描述生成个性化学生评价。不涉及课后作业。"""
         kp_str = "、".join(knowledge_points)
@@ -1013,11 +1031,11 @@ class AIConversation:
 {course_description}
 
 【学生信息】
-姓名：{student_name}，{student_age}岁，{student_level}水平
+姓名：{student_name}，{student_age}岁，入学基础档案：{student_level}（仅为入学记录，不代表当前水平，请以课程阶段为准）
 性格：{student_characteristics}
 知识点：{kp_str}
 课堂表现：{teacher_observation}{user_content_section}
-
+{_stage_section(course_stage)}
 【字数——这是最重要的约束】
 全文必须控制在 **180-200 个中文字符**（含标点）。先写好草稿，然后逐字计数，
 如果超过 200 就删减到 200 以内。超过 200 会被系统退回。
@@ -1027,6 +1045,7 @@ class AIConversation:
 - **只能引用课程描述中实际出现的内容，禁止编造**
 - 自然一段话：学了什么 → 怎么学的 → 课堂练习做得怎么样 → 总结
 - **不评价课后作业**：作业是课后完成的，评价时还不知道完成情况，不要提及作业
+- **评价措辞必须符合课程阶段**：进阶/综合应用阶段（课程后期）按学生已具备基础来写，严禁"入门阶段""刚打基础""打下基础""初步接触""起步阶段"等入门期话术，即使入学基础档案写的是"入门"也不得据此判断当前水平
 - 如果有【本节课内容/笔记】，评价中可参考这些内容来描述学习表现
 - 用「{pronoun}」指代学生
 - 语气亲切自然、内容具体

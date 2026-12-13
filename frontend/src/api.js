@@ -105,6 +105,14 @@ const API = {
       return API.post(`/api/reports/${id}/export-word`, body);
     },
     batchGenerate(data) { return API.post('/api/reports/batch', data); },
+    // 后台任务版：启动后立即返回 task_id，真实阶段进度可查询、可取消
+    batchGenerateAsync(data) { return API.post('/api/reports/batch/async', data); },
+    batchTaskStatus(taskId) { return API.get(`/api/reports/batch/task/${taskId}`); },
+    batchTaskCancel(taskId) { return API.post(`/api/reports/batch/task/${taskId}/cancel`, {}); },
+    // 单个学生评价失败后重试（无需整批重来）
+    retryEvaluation(batchId, studentId, data = {}) {
+      return API.post(`/api/batch-reports/${batchId}/evaluations/${studentId}/retry`, data);
+    },
 
     preview(id, templateId = 'classic', layoutConfig = null, screenshotPaths = null, codeScreenshots = null, homeworkScreenshots = null, runScreenshots = null, overrides = null) {
       // 预览接口返回 HTML（非 JSON），需要用 fetch 直接获取文本

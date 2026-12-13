@@ -218,6 +218,101 @@ body {
   flex: 1;
 }
 
+.workflow-status-strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--border-soft);
+  border-radius: 8px;
+  background: #f8fafc;
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+.workflow-status-strip.is-warning {
+  background: #fffbe6;
+  border-color: #ffe58f;
+}
+
+.workflow-status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #67c23a;
+  flex: none;
+}
+
+.workflow-status-strip.is-warning .workflow-status-dot {
+  background: #e6a23c;
+}
+
+.workflow-status-main {
+  flex: 1;
+  min-width: 240px;
+  color: #606266;
+}
+
+.workflow-status-ok {
+  color: #67c23a;
+}
+
+.workflow-status-warning {
+  color: #e6a23c;
+}
+
+.workflow-save-status {
+  font-size: 12px;
+  color: #909399;
+}
+
+.workflow-save-status.is-dirty {
+  color: #e6a23c;
+}
+
+.workflow-disabled-reason {
+  margin-top: 6px;
+  font-size: 12px;
+  color: #e6a23c;
+  line-height: 1.7;
+}
+
+.git-prep-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 8px;
+  margin: 10px 0 4px;
+}
+
+.git-prep-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 10px;
+  border: 1px solid var(--border-soft);
+  border-radius: 8px;
+  background: #fff;
+  color: #606266;
+  font-size: 12px;
+}
+
+.git-prep-item.done {
+  background: #f0f9eb;
+  border-color: #c2e7b0;
+  color: #529b2e;
+}
+
+.git-prep-mark {
+  font-weight: 600;
+}
+
+.git-prep-note {
+  margin-left: auto;
+  color: #909399;
+}
+
 .workflow-step-card .el-card__body {
   padding-top: 14px;
 }
@@ -382,6 +477,29 @@ body {
   font-size: 12px;
   color: #409eff;
   margin-bottom: 6px;
+}
+
+.workflow-progress-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 6px;
+}
+.workflow-progress-row .workflow-progress-label { margin-bottom: 0; }
+.workflow-progress-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 11px;
+  color: #909399;
+}
+.workflow-cancelling { color: #e6a23c; font-size: 11px; }
+.workflow-progress-hint {
+  font-size: 11px;
+  color: #a8abb2;
+  margin-top: 6px;
+  line-height: 1.5;
 }
 
 .export-check-list {
@@ -972,6 +1090,39 @@ body {
   font-size: 13px;
   color: var(--cc-accent);
   font-weight: 500;
+}
+
+.class-card-meta {
+  margin: -2px 0 12px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: #606266;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.class-card-meta.muted {
+  color: #909399;
+}
+
+.class-card-enter-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.class-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.export-name {
+  font-size: 13px;
+  color: #303133;
 }
 
 /* ==================== 报告工作台 · 右侧栏统一风格 ==================== */
