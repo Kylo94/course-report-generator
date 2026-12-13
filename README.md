@@ -250,7 +250,7 @@ volumes:
 | AI 编排 | LangChain 组件 + 自定义业务编排（多步链式生成 + 单步重试） |
 | LLM 适配 | 自定义 `LLMProvider` 抽象层，支持 **DeepSeek / 通义千问 / 智谱 GLM / OpenAI / Claude** |
 | 代码解析 | Python `ast` 模块 + C/C++ 轻量正则解析 |
-| PDF 渲染 | Playwright（Chromium 内核，零系统依赖） |
+| PDF 渲染 | Playwright 驱动 Chromium：标准版内置 headless shell，精简版复用本机 Chrome/Edge/Chromium |
 | Word 处理 | python-docx 原生生成（非 PDF 转 Word） |
 | 存储 | SQLite (aiosqlite) + 文件系统 |
 | 打包 | PyInstaller（目标：单文件夹发布） |
@@ -586,30 +586,41 @@ uv run ruff check .
 
 本工具支持通过 PyInstaller 打包为独立可执行程序，无需用户安装 Python 环境。
 
+提供两种桌面版本，代码完全相同，仅是否内置浏览器不同：
+
+| 版本 | 说明 | 体积 | 适用人群 |
+|---|---|---|---|
+| **标准版** | 内置 Chromium headless shell，开箱即用 | 约 210MB | 不想折腾、首次使用、用于分发 |
+| **精简版**（`-slim`） | 不内置浏览器，导出 PDF 时复用本机浏览器 | 约 60MB | 本机已装 Chrome / Edge / Chromium，追求小巧 |
+
+两种版本的 PDF 渲染效果一致。精简版会按 **Google Chrome → Microsoft Edge → Chromium** 的顺序自动挑选本机浏览器；三者有其一即可，无需额外安装 Playwright 浏览器。也可用环境变量 `CRG_PDF__BROWSER=system` 强制使用系统浏览器（便于排查）。
+
 ### 前置条件
 
 ```bash
 # 1. 安装 PyInstaller
 uv add pyinstaller --dev
 
-# 2. 安装 Playwright + Chromium
-uv run python -m playwright install chromium
+# 2. 安装 Playwright（标准版会自动下载 headless shell，精简版可跳过）
+uv add playwright
 ```
 
 ### 构建
 
 ```bash
-# 标准构建（含 Chromium，约 400MB）
+# 标准版：内置 Chromium headless shell（约 210MB）
 uv run python build.py
 
-# 不含 Chromium 的轻量构建（约 60MB，需接收方自行安装 Chromium）
-uv run python build.py --no-chrome
+# 精简版：不内置浏览器，用本机 Chrome/Edge/Chromium（约 60MB）
+uv run python build.py --slim
 
-# 清理旧构建后重新打包
+# 清理旧构建后重新打包（可与 --slim 组合）
 uv run python build.py --clean
 ```
 
-构建产物：Windows 为 `dist/课程报告生成工具.exe`，Linux 为 `dist/课程报告生成工具`，macOS 为 `dist/课程报告生成工具.app`。Chromium 会复制到可执行文件同级的 `browser/` 目录。
+构建产物：Windows 为 `dist/课程报告生成工具.exe`，Linux 为 `dist/课程报告生成工具`，macOS 为 `dist/课程报告生成工具.app`。标准版会把 headless shell 复制到可执行文件同级的 `browser/` 目录；精简版不含该目录。
+
+> `--no-chrome` 仍可用，等价于 `--slim`（兼容旧脚本）。
 
 ### GitHub Actions 多平台打包
 
@@ -617,27 +628,31 @@ PyInstaller 不支持交叉编译，因此 `.github/workflows/desktop-build.yml`
 
 | Runner | 产物标识 | 格式 |
 |---|---|---|
-| `windows-latest` | `windows-x64` | `.zip`（含 `课程报告生成工具.exe` 和 `browser/`） |
-| `macos-15-intel` | `macos-x64` | `.dmg`（含 `.app`） |
-| `macos-15` | `macos-arm64` | `.dmg`（含 `.app`） |
-| `ubuntu-latest` | `linux-x64` | `.tar.gz`（含可执行文件和 `browser/`） |
+| `windows-latest` | `windows-x64` | `.zip` |
+| `macos-15-intel` | `macos-x64` | `.dmg` |
+| `macos-15` | `macos-arm64` | `.dmg` |
+| `ubuntu-latest` | `linux-x64` | `.tar.gz` |
 
 触发方式：
 
-- 推送 `v*.*.*` tag：四个平台并行构建，汇总后统一发布到 GitHub Releases；旧的包会被清理，避免并发发布丢附件。
-- 在 Actions 页面手动运行 `Desktop Build`：产出 Actions artifact，可勾选不打包 Chromium 以缩小体积。
+- 推送 `v*.*.*` tag：四个平台并行构建，**每个平台同时发布标准版与精简版**两个附件，汇总后统一发布到 GitHub Releases；旧的包会被清理，避免并发发布丢附件。
+- 在 Actions 页面手动运行 `Desktop Build`：通过 `variant` 选择 `all`（默认，两版都打）、`standard`（仅标准版）或 `slim`（仅精简版），产出 Actions artifact。
 
-文件名格式为 `course-report-generator-<平台>-v<版本号>.<扩展名>`，版本号取自 `backend/version.py`。
+文件名格式：标准版 `course-report-generator-<平台>-v<版本号>.<扩展名>`，精简版 `course-report-generator-<平台>-slim-v<版本号>.<扩展名>`，版本号取自 `backend/version.py`。
 
 ### 分发给其他人
 
-#### 含浏览器版本（推荐）
+#### 标准版（开箱即用，推荐）
 
-`build.py` 会自动把 Playwright 的 Chromium 打包进去，接收方只需：
+`build.py` 会把 Chromium headless shell 打包进去，接收方只需：
 
 1. 将 `dist/` 下对应平台的可执行文件（或 `.app`）和 `browser/` 目录一起拷贝，保持同级结构
 2. 双击 `课程报告生成工具.exe`（Windows）或运行 `课程报告生成工具`（macOS/Linux）
 3. 浏览器打开 [http://127.0.0.1:8765](http://127.0.0.1:8765)
+
+#### 精简版（体积小巧）
+
+精简版只有主程序，没有 `browser/` 目录。**接收方本机需安装以下任一浏览器**：Google Chrome、Microsoft Edge 或 Chromium。导出 PDF 时会自动按 Chrome → Edge → Chromium 顺序选用，无需任何配置。若一个都没有，导出时会给出明确提示。
 
 #### macOS 首次运行（DMG）
 
@@ -648,14 +663,6 @@ DMG 中包含 `课程报告生成工具.app`、`Applications` 快捷方式和 `�
 1. 在「应用程序」中按住 Control 点击 App → 「打开」→ 弹窗中再次选择「打开」。
 2. 终端执行 `xattr -cr "/Applications/课程报告生成工具.app"` 后重新双击。
 3. 「系统设置」→「隐私与安全性」→ 找到对应提示 → 「仍要打开」。
-
-#### 不含浏览器版本
-
-接收方需先安装 Playwright Chromium：
-
-```bash
-uv run python -m playwright install chromium
-```
 
 ### 跨平台打包
 
@@ -714,7 +721,7 @@ data/
 dist/课程报告生成工具/
 ├── 课程报告生成工具.exe    # 主程序（Windows）— 直接双击运行
 ├── _internal/              # Python 运行时 + 依赖库（不要动里面的文件）
-├── browser/               # [可选] Chromium 浏览器引擎（~200MB）
+├── browser/               # [标准版才有] Chromium headless shell（~210MB；精简版无此目录）
 └── 首次启动后自动创建:
     ├── config/            # 用户配置文件目录
     │   └── app.yaml       # 应用设置

@@ -45,13 +45,26 @@ class PDFGenerator:
         try:
             from playwright.async_api import async_playwright
 
-            async with async_playwright() as pw:
-                from backend.paths import get_chromium_path
+            from backend.paths import (
+                is_packaged_app,
+                resolve_browser_executable,
+                system_browser_hint,
+            )
 
-                chromium_path = get_chromium_path()
-                launch_kwargs = {}
-                if chromium_path:
-                    launch_kwargs["executable_path"] = chromium_path
+            browser_info = resolve_browser_executable()
+            launch_kwargs: dict[str, Any] = {}
+            if browser_info:
+                launch_kwargs["executable_path"] = browser_info.path
+                log.info(
+                    "PDF 渲染使用浏览器: %s (%s)",
+                    browser_info.name or browser_info.source,
+                    browser_info.path,
+                )
+            elif is_packaged_app():
+                # 打包版（尤其精简版）找不到任何浏览器：给出可操作的提示
+                raise PDFGenerationError(system_browser_hint())
+
+            async with async_playwright() as pw:
                 browser = await pw.chromium.launch(**launch_kwargs)
                 try:
                     page = await browser.new_page()
@@ -67,6 +80,9 @@ class PDFGenerator:
                     return pdf_bytes
                 finally:
                     await browser.close()
+        except PDFGenerationError:
+            # 已是可操作的友好错误（如精简版缺少浏览器），直接透传
+            raise
         except ImportError:
             raise PDFGenerationError(
                 "Playwright 未安装，请运行: uv add playwright && python -m playwright install chromium"

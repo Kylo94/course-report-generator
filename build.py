@@ -3,15 +3,16 @@
 构建脚本：打包课程报告生成工具为可分发应用。
 
 用法：
-    python build.py               # 构建当前平台包
+    python build.py               # 标准版：内置 Chromium headless shell（约 210MB）
+    python build.py --slim        # 精简版：不内置浏览器，用本机 Chrome/Edge/Chromium（约 60MB）
     python build.py --clean       # 清理后构建
-    python build.py --no-chrome   # 不打包 Chromium（需用户自行安装）
+    python build.py --no-chrome   # --slim 的兼容别名
 
 工作流程：
   1. 安装/验证依赖
-  2. 确保 Playwright Chromium 已安装
+  2. 标准版确保 Playwright Chromium headless shell 已安装（精简版跳过）
   3. 运行 PyInstaller 打包
-  4. （可选）将 Chromium 复制到输出目录
+  4. （标准版）将 headless shell 复制到输出目录
   5. 输出构建报告
 """
 from __future__ import annotations
@@ -33,6 +34,18 @@ for _stream in (sys.stdout, sys.stderr):
 PROJECT_ROOT = Path(__file__).resolve().parent
 DIST_DIR = PROJECT_ROOT / "dist"
 APP_NAME = "课程报告生成工具"
+
+# 打包时查找的浏览器可执行文件：优先 headless shell（体积小），
+# 与 backend/paths.py 的识别名单保持一致。
+_BROWSER_EXE_NAMES = (
+    "chrome-headless-shell",
+    "chrome-headless-shell.exe",
+    "headless_shell",
+    "Chromium",
+    "chrome",
+    "chrome.exe",
+    "Google Chrome for Testing",
+)
 
 
 def log(msg: str) -> None:
@@ -67,25 +80,26 @@ def check_environment() -> None:
         run([sys.executable, "-m", "pip", "install", "playwright"])
 
 
-# ── 步骤 2: Chromium ──
-def ensure_chromium() -> None:
-    print("\n🌐 Playwright Chromium")
-    result = subprocess.run(
-        [sys.executable, "-m", "playwright", "install", "--dry-run", "chromium"],
-        capture_output=True, text=True,
+# ── 步骤 2: Chromium headless shell ──
+def ensure_browser() -> None:
+    """确保 Playwright Chromium headless shell 已安装（标准版用）。"""
+    print("\n🌐 Playwright Chromium headless shell")
+    if find_browser_exe():
+        log("Chromium headless shell 已安装: ✓")
+        return
+    log("正在安装 Chromium headless shell（约 150MB）...")
+    env = dict(os.environ)
+    env.setdefault("PLAYWRIGHT_DOWNLOAD_CONNECTION_TIMEOUT", "120000")
+    run(
+        [sys.executable, "-m", "playwright", "install", "--only-shell", "chromium"],
+        env=env,
     )
-    if result.returncode != 0 or "already" in result.stdout.lower():
-        log("Chromium 已安装: ✓")
-    else:
-        log("正在安装 Chromium（首次安装约 150MB）...")
-        run([sys.executable, "-m", "playwright", "install", "chromium"])
 
 
-# ── 步骤 3: 获取 Chromium 路径 ──
-def find_chromium_exe() -> Path | None:
-    """查找 Playwright 安装的 Chromium 可执行文件。"""
-    # 典型的缓存路径
-    cache_candidates = []
+# ── 步骤 3: 查找浏览器可执行文件 ──
+def find_browser_exe() -> Path | None:
+    """查找 Playwright 安装的 Chromium(headless shell) 可执行文件。"""
+    cache_candidates: list[Path] = []
     if sys.platform == "darwin":
         cache_candidates.append(Path.home() / "Library" / "Caches" / "ms-playwright")
     elif sys.platform == "win32":
@@ -94,31 +108,48 @@ def find_chromium_exe() -> Path | None:
     else:
         cache_candidates.append(Path.home() / ".cache" / "ms-playwright")
 
+    # 优先 headless shell 目录，其次完整 chromium 目录
+    prefixes = ("chromium_headless_shell-", "chromium-")
+
+    def _rev(entry: Path) -> int:
+        """从目录名尾部提取 Playwright 修订号，用于选最新内核。"""
+        tail = entry.name.rsplit("-", 1)[-1]
+        return int(tail) if tail.isdigit() else 0
+
     for cache_dir in cache_candidates:
         if not cache_dir.exists():
             continue
-        for entry in cache_dir.iterdir():
-            if not entry.name.startswith("chromium-") or not entry.is_dir():
-                continue
-            # 递归查找可执行文件
-            for f in entry.rglob("*"):
-                if f.is_file() and f.name in ("Chromium", "chrome", "chrome.exe", "Google Chrome for Testing"):
-                    if os.access(str(f), os.X_OK) or f.suffix == ".exe":
-                        log(f"找到 Chromium: {f}")
-                        return f
+        # 修订号大的排前面，避免打包到过时的浏览器内核
+        entries = sorted(
+            (e for e in cache_dir.iterdir() if e.is_dir()),
+            key=lambda e: _rev(e),
+            reverse=True,
+        )
+        for prefix in prefixes:
+            for entry in entries:
+                if not entry.name.startswith(prefix):
+                    continue
+                for f in sorted(entry.rglob("*")):
+                    if f.is_file() and f.name in _BROWSER_EXE_NAMES:
+                        if os.access(str(f), os.X_OK) or f.suffix == ".exe":
+                            log(f"找到浏览器: {f}")
+                            return f
     return None
 
 
-def copy_chromium(chromium_exe: Path, browser_dir: Path) -> None:
-    """将 Chromium 复制到可执行文件同级的 browser 目录。"""
+def copy_browser(browser_exe: Path, browser_dir: Path) -> None:
+    """将 Chromium(headless shell) 复制到可执行文件同级的 browser 目录。"""
     target_dir = browser_dir
     log(f"正在复制 Chromium 到 {target_dir}...")
 
-    # Chromium 需要整个目录（包含框架、资源等），不仅仅是可执行文件
-    browser_root = chromium_exe.parent
-    # 向上找到 chrome-mac / chrome-win* / chrome-linux* / chromium-* 目录
+    browser_root = browser_exe.parent
+    # 向上找到 chrome-* / chromium_* 开头的发行目录
     while (
-        not (browser_root.name.startswith("chrome-") or browser_root.name.startswith("chromium-"))
+        not (
+            browser_root.name.startswith("chrome-")
+            or browser_root.name.startswith("chromium_")
+            or browser_root.name.startswith("chromium-")
+        )
         and browser_root.parent != browser_root
     ):
         browser_root = browser_root.parent
@@ -176,7 +207,7 @@ def find_build_output() -> Path:
 
 
 def browser_dir_for(output: Path) -> Path:
-    """Chromium 必须与真正执行时 sys.executable 同级。"""
+    """浏览器目录必须与真正执行时 sys.executable 同级。"""
     if output.suffix == ".app":
         return output / "Contents" / "MacOS" / "browser"
     if output.is_dir():
@@ -208,12 +239,13 @@ def run_pyinstaller(clean: bool = False) -> Path:
 
 
 # ── 步骤 5: 输出报告 ──
-def print_report(output: Path, with_chrome: bool) -> None:
+def print_report(output: Path, slim: bool, with_browser: bool) -> None:
     print("\n✅ 构建完成")
+    print(f"   版本类型: {'精简版 (slim)' if slim else '标准版 (standard)'}")
     print(f"   输出:     {output}")
 
     total = _dir_size(output) if output.is_dir() else output.stat().st_size
-    if with_chrome:
+    if with_browser:
         total += _dir_size(browser_dir_for(output))
     print(f"   总大小:   {total // 1024 // 1024} MB")
 
@@ -222,46 +254,61 @@ def print_report(output: Path, with_chrome: bool) -> None:
         print(f"   入口:     {entry}")
         print(f"   用法:     运行 {entry.name} 启动，浏览器打开 http://127.0.0.1:8765")
 
-    if with_chrome:
-        chrome_dir = browser_dir_for(output)
-        print(f"   其中 Chromium: {_dir_size(chrome_dir) // 1024 // 1024} MB ({chrome_dir})")
+    if with_browser:
+        browser_dir = browser_dir_for(output)
+        print(f"   其中浏览器: {_dir_size(browser_dir) // 1024 // 1024} MB ({browser_dir})")
+    elif slim:
+        print("   精简版：未内置浏览器（体积更小）")
+        print("         运行需本机安装 Google Chrome / Microsoft Edge / Chromium 之一")
+        print("         PDF 渲染会自动按 Chrome > Edge > Chromium 顺序选用")
     else:
-        print("   注意: 未打包 Chromium")
-        print("         用户需自行安装: python -m playwright install chromium")
+        print("   警告: 标准版未打包浏览器，PDF 导出可能不可用")
+        print("         可改用 --slim 精简版并让用户安装 Chrome/Edge")
 
     print()
 
 
-# ════════════════════════════════════
+# ════════════════════════════════════════════════════════════
 # Main
-# ════════════════════════════════════
+# ════════════════════════════════════════════════════════════
 def main() -> None:
     parser = argparse.ArgumentParser(description="构建课程报告生成工具")
     parser.add_argument("--clean", action="store_true", help="清理 dist/ 后构建")
-    parser.add_argument("--no-chrome", action="store_true", help="不打包 Chromium（需用户自行安装）")
+    parser.add_argument(
+        "--slim",
+        action="store_true",
+        help="精简版：不内置浏览器，运行时使用本机 Chrome/Edge/Chromium（体积更小）",
+    )
+    parser.add_argument(
+        "--no-chrome",
+        action="store_true",
+        help="--slim 的兼容别名（不内置浏览器）",
+    )
     args = parser.parse_args()
+    slim = args.slim or args.no_chrome
 
     print(f"📦 {APP_NAME} 构建脚本")
     print(f"   版本: {__version__}")
+    print(f"   类型: {'精简版 (slim)' if slim else '标准版 (standard)'}")
     print(f"   目录: {PROJECT_ROOT}")
 
     check_environment()
 
-    if not args.no_chrome:
-        ensure_chromium()
+    if not slim:
+        ensure_browser()
 
     output = run_pyinstaller(clean=args.clean)
 
-    with_chrome = False
-    if not args.no_chrome:
-        chromium_exe = find_chromium_exe()
-        if chromium_exe:
-            copy_chromium(chromium_exe, browser_dir_for(output))
-            with_chrome = True
+    with_browser = False
+    if not slim:
+        browser_exe = find_browser_exe()
+        if browser_exe:
+            copy_browser(browser_exe, browser_dir_for(output))
+            with_browser = True
         else:
-            log("警告: 未找到 Chromium 可执行文件，跳过打包")
+            log("警告: 未找到 Chromium headless shell，跳过打包")
 
-    print_report(output, with_chrome)
+    print_report(output, slim=slim, with_browser=with_browser)
 
 
 if __name__ == "__main__":

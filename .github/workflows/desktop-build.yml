@@ -1,11 +1,16 @@
 # ===================================================================
-# GitHub Actions — 多平台桌面版打包
+# GitHub Actions — 多平台桌面版打包（标准版 + 精简版）
 # ===================================================================
 # PyInstaller 不支持交叉编译，因此在各自原生 runner 上分别构建：
-#   - windows-latest  -> windows-x64    -> ZIP（exe + browser/）
-#   - macos-15-intel  -> macos-x64      -> DMG（.app）
-#   - macos-15        -> macos-arm64    -> DMG（.app）
-#   - ubuntu-latest   -> linux-x64      -> TAR.GZ（可执行文件 + browser/）
+#   - windows-latest  -> windows-x64    -> ZIP
+#   - macos-15-intel  -> macos-x64      -> DMG
+#   - macos-15        -> macos-arm64    -> DMG
+#   - ubuntu-latest   -> linux-x64      -> TAR.GZ
+#
+# 两种版本共用一次 PyInstaller 构建，仅在打包归档时区分：
+#   - 标准版（无 -slim 后缀）：内含 Chromium headless shell（约 210MB），开箱即用；
+#   - 精简版（-slim 后缀）：去掉内置浏览器（约 60MB），运行时使用本机
+#     Google Chrome / Microsoft Edge / Chromium。
 #
 # build job 只上传 artifact；release job 汇总后统一发布，避免并发写 Releases
 # 导致某个平台的附件丢失。
@@ -17,10 +22,14 @@ on:
     tags: ['v*.*.*']
   workflow_dispatch:
     inputs:
-      no_chrome:
-        description: 不打包 Chromium（产物更小，但运行环境需自行安装浏览器）
-        type: boolean
-        default: false
+      variant:
+        description: 打包变体（tag 推送时始终构建全部）
+        type: choice
+        options:
+          - all
+          - standard
+          - slim
+        default: all
 
 jobs:
   build:
@@ -60,55 +69,105 @@ jobs:
         if: matrix.target == 'linux-x64'
         run: uv run python -m playwright install-deps chromium
 
+      - name: Resolve variants
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "push" ]; then
+            echo "MAKE_STANDARD=1" >> "$GITHUB_ENV"
+            echo "MAKE_SLIM=1" >> "$GITHUB_ENV"
+          else
+            VARIANT="${{ inputs.variant }}"
+            if [ "$VARIANT" = "all" ] || [ "$VARIANT" = "standard" ]; then
+              echo "MAKE_STANDARD=1" >> "$GITHUB_ENV"
+            fi
+            if [ "$VARIANT" = "all" ] || [ "$VARIANT" = "slim" ]; then
+              echo "MAKE_SLIM=1" >> "$GITHUB_ENV"
+            fi
+          fi
+
       - name: Build desktop app
         shell: bash
         env:
-          BUILD_ARGS: ${{ (github.event_name == 'workflow_dispatch' && inputs.no_chrome) && '--no-chrome' || '' }}
+          # 仅构建精简版时跳过浏览器下载；标准版/全部则内置 headless shell
+          BUILD_ARGS: ${{ github.event_name == 'workflow_dispatch' && inputs.variant == 'slim' && '--slim' || '' }}
         run: uv run python build.py --clean $BUILD_ARGS
 
-      - name: Create Windows ZIP
+      - name: Create Windows archives
         if: matrix.target == 'windows-x64'
         shell: pwsh
         run: |
           $version = (Select-String -Path backend/version.py -Pattern '__version__ = "(.*)"').Matches[0].Groups[1].Value
-          $archive = "course-report-generator-${{ matrix.target }}-v$version.zip"
-          Compress-Archive -Path "dist/*" -DestinationPath $archive -Force
-          Add-Content -Path $env:GITHUB_ENV -Value "ARCHIVE=$archive"
+          if ($env:MAKE_STANDARD -eq "1") {
+            $archive = "course-report-generator-${{ matrix.target }}-v$version.zip"
+            Compress-Archive -Path "dist/*" -DestinationPath $archive -Force
+          }
+          if ($env:MAKE_SLIM -eq "1") {
+            $slim = "dist-slim"
+            if (Test-Path $slim) { Remove-Item -Recurse -Force $slim }
+            Copy-Item -Recurse dist $slim
+            if (Test-Path "$slim/browser") { Remove-Item -Recurse -Force "$slim/browser" }
+            $archiveSlim = "course-report-generator-${{ matrix.target }}-slim-v$version.zip"
+            Compress-Archive -Path "$slim/*" -DestinationPath $archiveSlim -Force
+          }
 
-      - name: Create macOS DMG
+      - name: Create macOS DMGs
         if: startsWith(matrix.target, 'macos-')
         shell: bash
         run: |
           VERSION=$(sed -n 's/^__version__ = "\(.*\)"/\1/p' backend/version.py)
-          ARCHIVE="course-report-generator-${{ matrix.target }}-v${VERSION}.dmg"
-          STAGE=".dmg-staging-${{ matrix.target }}"
           APP=$(find dist -maxdepth 1 -type d -name "*.app" | head -n 1)
           if [ -z "$APP" ]; then
             echo "错误: 未找到 .app 构建产物"
             exit 1
           fi
-          rm -rf "$STAGE"
-          mkdir -p "$STAGE"
-          cp -R "$APP" "$STAGE/"
-          cp "packaging/macos/启动说明.txt" "$STAGE/启动说明.txt"
-          ln -s /Applications "$STAGE/Applications"
-          hdiutil create -volname "课程报告生成工具" -srcfolder "$STAGE" -ov -format UDZO "$ARCHIVE"
-          echo "ARCHIVE=$ARCHIVE" >> "$GITHUB_ENV"
 
-      - name: Create Linux TAR.GZ
+          if [ "$MAKE_STANDARD" = "1" ]; then
+            ARCHIVE="course-report-generator-${{ matrix.target }}-v${VERSION}.dmg"
+            STAGE=".dmg-staging-${{ matrix.target }}"
+            rm -rf "$STAGE"; mkdir -p "$STAGE"
+            cp -R "$APP" "$STAGE/"
+            cp "packaging/macos/启动说明.txt" "$STAGE/启动说明.txt"
+            ln -s /Applications "$STAGE/Applications"
+            hdiutil create -volname "课程报告生成工具" -srcfolder "$STAGE" -ov -format UDZO "$ARCHIVE"
+          fi
+
+          if [ "$MAKE_SLIM" = "1" ]; then
+            ARCHIVE_SLIM="course-report-generator-${{ matrix.target }}-slim-v${VERSION}.dmg"
+            STAGE_SLIM=".dmg-staging-${{ matrix.target }}-slim"
+            rm -rf "$STAGE_SLIM"; mkdir -p "$STAGE_SLIM"
+            SLIM_APP="$STAGE_SLIM/$(basename "$APP")"
+            cp -R "$APP" "$SLIM_APP"
+            rm -rf "$SLIM_APP/Contents/MacOS/browser"
+            cp "packaging/macos/启动说明.txt" "$STAGE_SLIM/启动说明.txt"
+            ln -s /Applications "$STAGE_SLIM/Applications"
+            hdiutil create -volname "课程报告生成工具 精简版" -srcfolder "$STAGE_SLIM" -ov -format UDZO "$ARCHIVE_SLIM"
+          fi
+
+      - name: Create Linux archives
         if: matrix.target == 'linux-x64'
         shell: bash
         run: |
           VERSION=$(sed -n 's/^__version__ = "\(.*\)"/\1/p' backend/version.py)
-          ARCHIVE="course-report-generator-${{ matrix.target }}-v${VERSION}.tar.gz"
-          tar -czf "$ARCHIVE" -C dist .
-          echo "ARCHIVE=$ARCHIVE" >> "$GITHUB_ENV"
+          if [ "$MAKE_STANDARD" = "1" ]; then
+            ARCHIVE="course-report-generator-${{ matrix.target }}-v${VERSION}.tar.gz"
+            tar -czf "$ARCHIVE" -C dist .
+          fi
+          if [ "$MAKE_SLIM" = "1" ]; then
+            rm -rf dist-slim
+            cp -R dist dist-slim
+            rm -rf dist-slim/browser
+            ARCHIVE_SLIM="course-report-generator-${{ matrix.target }}-slim-v${VERSION}.tar.gz"
+            tar -czf "$ARCHIVE_SLIM" -C dist-slim .
+          fi
 
       - name: Upload package artifact
         uses: actions/upload-artifact@v7
         with:
           name: package-${{ matrix.target }}
-          path: ${{ env.ARCHIVE }}
+          path: |
+            course-report-generator-*.zip
+            course-report-generator-*.dmg
+            course-report-generator-*.tar.gz
           if-no-files-found: error
           retention-days: 7
 

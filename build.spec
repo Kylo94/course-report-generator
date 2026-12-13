@@ -8,11 +8,11 @@ PyInstaller 打包配置文件。
 用法（Windows）：
     pyinstaller build.spec
 
-打包前请确保已安装 Playwright 和 Chromium：
+打包前请确保已安装 Playwright（build.py 会自动下载 headless shell）：
     uv add playwright
-    uv run python -m playwright install chromium
 
-输出目录：dist/course-report-generator/
+标准版由 build.py 内置 Chromium headless shell；精简版用 --slim 跳过。
+输出目录：dist/课程报告生成工具/
 """
 from __future__ import annotations
 
