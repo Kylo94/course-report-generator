@@ -109,6 +109,14 @@ const API = {
     batchGenerateAsync(data) { return API.post('/api/reports/batch/async', data); },
     batchTaskStatus(taskId) { return API.get(`/api/reports/batch/task/${taskId}`); },
     batchTaskCancel(taskId) { return API.post(`/api/reports/batch/task/${taskId}/cancel`, {}); },
+    // 推断课程阶段（课程名旁芯片显示，含判断来源）
+    courseStage(classId, folder = '', override = 'auto') {
+      const q = new URLSearchParams();
+      q.set('class_id', classId);
+      q.set('folder', folder || '');
+      q.set('override', override || 'auto');
+      return API.get(`/api/reports/course-stage?${q.toString()}`);
+    },
     // 单个学生评价失败后重试（无需整批重来）
     retryEvaluation(batchId, studentId, data = {}) {
       return API.post(`/api/batch-reports/${batchId}/evaluations/${studentId}/retry`, data);

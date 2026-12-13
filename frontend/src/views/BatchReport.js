@@ -176,7 +176,38 @@ const BatchReportView = {
                   value-format="YYYY-MM-DD" style="width:180px" @change="onCourseDateChanged" />
               </div>
               <div class="preview-field">
-                <div class="preview-label">课程名称</div>
+                <div class="preview-label">
+                  课程名称
+                  <span v-if="courseStageInfo" class="stage-chip-wrap">
+                    <el-tag size="small" :type="courseStageInfo.is_advanced ? 'warning' : 'info'"
+                      effect="plain" class="stage-chip" @click="stagePopoverVisible = !stagePopoverVisible">
+                      {{ courseStageInfo.stage_name }} · {{ courseStageInfo.source_label }}
+                    </el-tag>
+                    <el-popover v-model:visible="stagePopoverVisible" placement="bottom-start"
+                      :width="290" trigger="click">
+                      <template #reference>
+                        <el-button link type="primary" size="small" class="stage-chip-edit">改</el-button>
+                      </template>
+                      <div class="stage-popover">
+                        <div class="stage-popover-title">课程阶段</div>
+                        <div class="stage-popover-current">
+                          当前：<b>{{ courseStageInfo.stage_name }}</b>
+                          <span class="stage-popover-source">（{{ courseStageInfo.source_label
+                            }}<template v-if="courseStageInfo.detail">：{{ courseStageInfo.detail }}</template>）</span>
+                        </div>
+                        <el-radio-group v-model="config.course_stage" size="small"
+                          @change="onCourseStageChanged">
+                          <el-radio-button label="auto">自动识别</el-radio-button>
+                          <el-radio-button label="beginner">启蒙</el-radio-button>
+                          <el-radio-button label="basic">基础</el-radio-button>
+                          <el-radio-button label="advanced">进阶</el-radio-button>
+                          <el-radio-button label="comprehensive">综合应用</el-radio-button>
+                        </el-radio-group>
+                        <div class="stage-popover-hint">进阶及以上阶段不会再用"入门/打基础"话术。</div>
+                      </div>
+                    </el-popover>
+                  </span>
+                </div>
                 <el-input v-model="config.course_topic" maxlength="10" show-word-limit
                   style="width:220px" placeholder="≤10 字" @blur="autoSaveShared" />
               </div>
@@ -248,18 +279,6 @@ const BatchReportView = {
                     <el-input v-model="config.course_description" type="textarea" :rows="4"
                       maxlength="2000" show-word-limit
                       placeholder="详细描述本节课的内容、目标、知识点等，AI 将基于此生成报告" />
-                  </el-form-item>
-                  <el-form-item label="课程阶段">
-                    <el-select v-model="config.course_stage" size="small" style="width:200px">
-                      <el-option label="自动识别（推荐）" value="auto" />
-                      <el-option label="启蒙阶段" value="beginner" />
-                      <el-option label="基础阶段" value="basic" />
-                      <el-option label="进阶阶段" value="advanced" />
-                      <el-option label="综合应用阶段" value="comprehensive" />
-                    </el-select>
-                    <div class="workflow-hint" style="margin-top:4px;">
-                      自动识别会从课程目录（Level 1/2/3）判断进度，决定评价措辞避免后期还写"打基础"
-                    </div>
                   </el-form-item>
                   <el-form-item label="作业题型">
                     <el-radio-group v-model="config.homework_type" size="small">
@@ -898,6 +917,10 @@ const BatchReportView = {
       batchTaskId: null,
       batchElapsed: 0,
       batchCancelling: false,
+      // 课程阶段芯片：后端推断结果 + 手动覆盖时的显示
+      courseStageInfo: null,
+      stagePopoverVisible: false,
+      _stageLoadSeq: 0,
       _batchPollTimer: null,
       _batchStartAt: 0,
       retryingStudentId: null,
@@ -1085,6 +1108,9 @@ const BatchReportView = {
     'config.run_screenshots': { deep: true, handler: 'markAutosaveDirty' },
     'config.code_screenshots': { deep: true, handler: 'markAutosaveDirty' },
     'config.homework_screenshots': { deep: true, handler: 'markAutosaveDirty' },
+    // 进入第 2 步或课程目录变化时，刷新阶段芯片（含判断来源）
+    workflowStep(step) { if (step === 2) this.loadCourseStage(); },
+    'config.project_folder': 'loadCourseStage',
   },
 
   beforeUnmount() {
@@ -1108,6 +1134,8 @@ const BatchReportView = {
       await this.loadExistingBatch(parseInt(params.id));
       await this.refreshWorkspaceStatus();
     }
+    // 离开页面期间可能有后台任务在跑，回来后尝试恢复
+    this._resumeActiveTask();
   },
 
   methods: {
@@ -1197,6 +1225,8 @@ const BatchReportView = {
       // 已绑定分支的班级：把项目文件夹切到该班级绑定的仓库工程根目录
       this._applyClassRepoRoot(classId);
       await this.refreshWorkspaceStatus();
+      // 若有离开期间启动的后台生成任务，恢复进度或结果
+      this._resumeActiveTask();
     },
 
     _applyClassRepoRoot(classId) {
@@ -1408,6 +1438,9 @@ const BatchReportView = {
       this.batchTaskId = null;
       this.batchElapsed = 0;
       this.batchCancelling = false;
+      this.courseStageInfo = null;
+      this.stagePopoverVisible = false;
+      this._stageLoadSeq++;
       this.exportProgress = 0;
       this.exportProgressText = '';
       this.exporting = false;
@@ -2074,11 +2107,18 @@ const BatchReportView = {
       this.batchCancelling = false;
       this._batchStartAt = Date.now();
       this.batchElapsed = 0;
+      this._requestNotifyPermission();
 
       try {
         // 启动后台任务（真实阶段进度，可取消）
         const started = await API.reports.batchGenerateAsync(payload);
         this.batchTaskId = started.task_id;
+        this._saveActiveTask({
+          task_id: started.task_id,
+          class_id: this.config.class_id,
+          course_topic: this.config.course_topic,
+          started_at: this._batchStartAt,
+        });
         this.batchProgressText = started.students_total
           ? `已排队，共 ${started.students_total} 名学生…` : '已排队…';
 
@@ -2087,6 +2127,12 @@ const BatchReportView = {
         if (!result) return; // 已取消 / 已中断
 
         await this._applyBatchResult(result);
+        this._clearActiveTask();
+        const okCount = (result.success || 0);
+        const failCount = (result.failed || 0);
+        this._notifyGenerationDone(
+          `${this.config.course_topic || '课程'}：${okCount} 份成功${failCount ? `，${failCount} 份失败` : ''}`
+        );
       } catch (e) {
         this.batchProgress = 0;
         this.batchProgressText = '';
@@ -2094,6 +2140,10 @@ const BatchReportView = {
       } finally {
         this.batchRunning = false;
         this._stopBatchPolling();
+        // 失败也清理持久化记录（成功在上面已清；取消走 _pollBatchTask 分支后到此）
+        if (this._loadActiveTask() && this._loadActiveTask().task_id === this.batchTaskId) {
+          this._clearActiveTask();
+        }
       }
     },
 
@@ -2139,6 +2189,103 @@ const BatchReportView = {
       if (this._batchPollTimer) {
         clearTimeout(this._batchPollTimer);
         this._batchPollTimer = null;
+      }
+    },
+
+    // ===== 后台任务持久化：离开页面后任务继续跑，回来可恢复并通知 =====
+    _activeTaskKey() {
+      return 'crg_active_generation_task';
+    },
+
+    _saveActiveTask(meta) {
+      try {
+        localStorage.setItem(this._activeTaskKey(), JSON.stringify(meta));
+      } catch (_) { /* 隐私模式等禁用 localStorage 时静默失败 */ }
+    },
+
+    _loadActiveTask() {
+      try {
+        const raw = localStorage.getItem(this._activeTaskKey());
+        return raw ? JSON.parse(raw) : null;
+      } catch (_) { return null; }
+    },
+
+    _clearActiveTask() {
+      try { localStorage.removeItem(this._activeTaskKey()); } catch (_) {}
+    },
+
+    /** 生成完成时尝试发浏览器通知（已授权才发，不阻塞主流程） */
+    _notifyGenerationDone(message) {
+      try {
+        if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
+        const n = new Notification('课程报告生成完成', { body: message, tag: 'crg-generation-done' });
+        setTimeout(() => { try { n.close(); } catch (_) {} }, 8000);
+      } catch (_) { /* 通知不可用时静默失败 */ }
+    },
+
+    /** 请求浏览器通知权限（在用户点击生成的交互中调用，忽略结果） */
+    _requestNotifyPermission() {
+      try {
+        if (typeof Notification !== 'undefined' && Notification.permission === 'default') {
+          Notification.requestPermission();
+        }
+      } catch (_) {}
+    },
+
+    /**
+     * 回到工作台时检查是否有离开期间启动的后台任务。
+     * 任务在后端独立运行，关页面不影响；这里查询其状态并恢复结果。
+     */
+    async _resumeActiveTask() {
+      if (this._resumingTask) return;
+      const meta = this._loadActiveTask();
+      if (!meta || !meta.task_id) return;
+      this._resumingTask = true;
+      try {
+        // 跨班级：只恢复同班任务，避免把别的班结果串到当前班级
+        if (meta.class_id && this.config.class_id && meta.class_id !== this.config.class_id) {
+          this.$notify && this.$notify({
+            title: '有未查看的生成任务',
+            message: `班级 ${meta.course_topic || meta.class_id} 的报告已在后台生成，请切到该班级查看。`,
+            type: 'info',
+            duration: 8000,
+          });
+          return;
+        }
+        const s = await API.reports.batchTaskStatus(meta.task_id);
+        if (s.status === 'running') {
+          // 任务仍在后台运行：恢复进度轮询
+          this.batchTaskId = meta.task_id;
+          this.batchRunning = true;
+          this._batchStartAt = meta.started_at || Date.now();
+          this.batchProgressText = '后台生成中，已恢复进度…';
+          this.$message.info('已恢复后台生成任务');
+          const result = await this._pollBatchTask();
+          this.batchRunning = false;
+          if (result) {
+            await this._applyBatchResult(result);
+            this.workflowStep = 3;
+          }
+        } else if (s.status === 'done') {
+          await this._applyBatchResult(s.result || {});
+          this.workflowStep = 3;
+          this._clearActiveTask();
+          this._notifyGenerationDone(`${meta.course_topic || '课程'} 的报告已在后台生成完成`);
+        } else if (s.status === 'cancelled') {
+          this._clearActiveTask();
+          this.$message.info('后台生成任务已取消');
+        } else if (s.status === 'failed') {
+          this._clearActiveTask();
+          this.$message.warning('后台生成任务失败：' + (s.error || '未知错误'));
+        } else {
+          // 404/已过期（如服务重启）：记录失效，清理
+          this._clearActiveTask();
+        }
+      } catch (e) {
+        // 任务查询失败（404 或服务重启），清理失效记录，不干扰当前工作台
+        this._clearActiveTask();
+      } finally {
+        this._resumingTask = false;
       }
     },
 
@@ -2248,6 +2395,30 @@ const BatchReportView = {
       } finally {
         this.savingAll = false;
       }
+    },
+
+    /** 加载课程阶段及判断来源，供课程名旁芯片显示（并发用序号防抖） */
+    async loadCourseStage() {
+      if (!this.config.class_id) { this.courseStageInfo = null; return; }
+      const seq = ++this._stageLoadSeq;
+      try {
+        const info = await API.reports.courseStage(
+          this.config.class_id,
+          this.isNoCode ? '' : (this.config.project_folder || ''),
+          this.config.course_stage || 'auto',
+        );
+        if (seq !== this._stageLoadSeq) return; // 已有更新的请求，丢弃旧结果
+        this.courseStageInfo = info;
+      } catch (_) {
+        if (seq === this._stageLoadSeq) this.courseStageInfo = null;
+      }
+    },
+
+    /** 手动切换课程阶段：立即刷新芯片并标记自动保存 */
+    onCourseStageChanged() {
+      this.stagePopoverVisible = false;
+      this.markAutosaveDirty();
+      this.loadCourseStage();
     },
 
     // ===== 导出前自动保存共享内容 =====

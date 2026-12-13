@@ -317,6 +317,56 @@ async def list_records(
 
 
 @router.get(
+    "/api/reports/course-stage",
+    summary="推断课程阶段（课程名旁芯片显示，供前端展示判断来源）",
+)
+async def get_course_stage(
+    class_id: int = Query(..., description="班级 ID，用于按历史报告数兜底推断"),
+    folder: str = Query("", description="课程目录路径，优先据此推断 Level"),
+    override: str = Query("auto", description="手动覆盖：beginner/basic/advanced/comprehensive/auto"),
+    session: AsyncSession = Depends(get_session),
+) -> dict:
+    """返回当前课程阶段及判断来源，前端在课程名旁显示芯片与来源提示。
+
+    优先级与生成时保持一致：手动覆盖 > 课程目录(Level N) > 该班历史报告数。
+    注意：此路由必须声明在 /api/reports/{record_id} 之前，否则会被当作 record_id 解析。
+    """
+    from backend.models.batch_report import BatchReport
+    from backend.services.course_stage import resolve_course_stage
+
+    hist = await session.execute(
+        select(func.count(BatchReport.id)).where(BatchReport.class_id == class_id)
+    )
+    history_count = int(hist.scalar() or 0)
+    stage = resolve_course_stage(folder, history_count, override)
+
+    source_label = {
+        "override": "手动指定",
+        "folder": "课程目录",
+        "history": "历史课程数",
+        "fallback": "默认",
+    }.get(stage.source, stage.source)
+
+    detail = ""
+    if stage.level_label:
+        detail = stage.level_label
+        if stage.lesson_range:
+            detail += f" · {stage.lesson_range}"
+    elif stage.lesson_range:
+        detail = stage.lesson_range
+
+    return {
+        "stage_key": stage.stage_key,
+        "stage_name": stage.stage_name,
+        "source": stage.source,
+        "source_label": source_label,
+        "detail": detail,
+        "history_count": history_count,
+        "is_advanced": stage.is_advanced,
+    }
+
+
+@router.get(
     "/api/reports/{record_id}",
     response_model=CourseRecordRead,
     summary="加载单个课程记录",
