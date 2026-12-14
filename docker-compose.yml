@@ -4,6 +4,8 @@
 # ★ 需要修改的地方 ★
 #   AI 配置：启动后访问 http://localhost:8765 的「设置」页面填写
 #   数据（含用户设置与加密密钥）持久化在 ./data 目录
+#   路径：下方 CRG_COURSE_REPO_ROOTS 与 volumes 中的 /path/to/... 都是示例，
+#         请改成你自己机器上的真实路径（两处需对应）。
 #
 # 常用命令：
 #   docker compose up -d --build  本地构建并启动
@@ -20,11 +22,14 @@ services:
     container_name: course-report
     restart: unless-stopped
 
-    # 容器内 HOME=/root，班级绑定功能需要按宿主机绝对路径发现课程仓库
+    # 容器内 HOME=/root，班级绑定功能按容器内的绝对路径发现课程仓库。
+    # ★ 下面所有 /path/to/... 都是示例，请改成你自己机器上的真实路径 ★
     environment:
-      CRG_COURSE_REPO_ROOTS: /Users/kylo/Documents/Workspace/WaliCode
+      # 课程仓库的扫描根目录（多个目录用英文逗号分隔）。
+      # 需与下方 volumes 里挂载到容器内的路径保持一致。
+      CRG_COURSE_REPO_ROOTS: /workspace/courses
 
-    # 只发布宿主机 8765 端口（局域网访问 kylo.local:8765 / 手机/同事访问）
+    # 只发布宿主机 8765 端口（局域网访问 主机名:8765 / 手机/同事访问）
     # 不再提供 8767 入口，避免浏览器打开两个不同 origin 看到不同缓存状态。
     # 第一次启用 8765 时，macOS 可能弹防火墙授权，务必点"允许"。
     ports:
@@ -32,10 +37,11 @@ services:
 
     volumes:
       - ./data:/app/data
-      - /Users/kylo/Documents/Workspace:/Users/kylo/Documents/Workspace
-      - /Users/kylo/Desktop:/Users/kylo/Desktop
-      - /Users/kylo/Documents:/Users/kylo/Documents
-      - /Users/kylo/Library/CloudStorage/飞牛同步-瓦力文档同步:/Users/kylo/Documents/Share
+      # 把宿主机的课程代码目录挂载到容器，冒号右侧需与上面的扫描根目录对应。
+      # 例：/home/you/courses:/workspace/courses
+      - /path/to/your/courses:/workspace/courses
+      # 如需分析其它目录（如桌面、文档），按同样格式继续追加，例如：
+      # - /path/to/your/Documents:/workspace/Documents
 
 # 注释掉的命名卷（保留作为备选写法）：
 #   - crg_data:/app/data
