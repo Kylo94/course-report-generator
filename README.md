@@ -1,4 +1,4 @@
-# 📄 课程报告生成工具 v1.6.2
+# 📄 课程报告生成工具 v1.6.4
 
 **Course Report Generator** — 少儿编程教师课后报告自动生成工具。
 
@@ -76,7 +76,7 @@ ghcr.io/kylo94/course-report-generator:latest
 
 ```bash
 # 拉取指定版本
-docker pull ghcr.io/kylo94/course-report-generator:1.6.2
+docker pull ghcr.io/kylo94/course-report-generator:1.6.4
 
 # 或拉取最新版
 docker pull ghcr.io/kylo94/course-report-generator:latest
@@ -89,7 +89,7 @@ docker pull ghcr.io/kylo94/course-report-generator:latest
 docker compose -f docker-compose.ghcr.yml up -d
 
 # 固定版本
-CRG_IMAGE_TAG=1.6.2 docker compose -f docker-compose.ghcr.yml up -d
+CRG_IMAGE_TAG=1.6.4 docker compose -f docker-compose.ghcr.yml up -d
 
 # 查看日志 / 停止
 docker compose -f docker-compose.ghcr.yml logs -f
@@ -202,6 +202,32 @@ services:
 volumes:
   - ./data:/app/data     # 挂载宿主机 ./data 目录
 ```
+
+### 目录约定：工程目录 / 输出目录 / 数据目录
+
+项目把运行期目录归纳为三个核心概念。代码默认值集中在 `backend/config.py` 顶部的 `DEFAULT_PROJECT_ROOTS` / `DEFAULT_OUTPUT_DIR` / `DEFAULT_DATA_DIR`，桌面版（直接运行或打包 exe）用这套默认值；Docker 版由 compose 挂载 + `CRG_*` 环境变量覆盖为容器内路径。**三者务必对齐**——挂载的「冒号右侧」必须与注入的容器路径一致，否则程序读不到。
+
+| 目录 | 作用 | 配置字段 | 桌面版默认值 | Docker 容器内路径 | 覆盖方式 |
+|---|---|---|---|---|---|
+| **工程目录**（输入） | 班级可绑定的课程代码仓库扫描根，向下扫两层 | `report.course_repo_roots` | `~/Documents/Workspace/WaliCode` | `/workspace/courses` | 环境变量 `CRG_COURSE_REPO_ROOTS`（多个用逗号分隔） |
+| **输出目录** | 生成的 PDF / Word 报告产物 | `report.output_dir` | `./data/reports` | `/workspace/output` | 环境变量 `CRG_REPORT__OUTPUT_DIR` |
+| **数据目录** | SQLite 数据库、用户设置、截图、Logo、加密密钥 | `database.url` 及 `report.screenshot_dir` / `asset_dir` | `./data`（数据库为 `./data/app.db`） | `/app/data` | 固定挂 `./data:/app/data`，无需额外变量 |
+
+**默认工程目录**是 `~/Documents/Workspace/WaliCode`（`~` 展开为当前用户主目录）。它只用于"发现课程仓库"——班级绑定的是具体仓库 + 分支，扫描根决定候选列表，不在其中的仓库可在「设置」里改 `course_repo_roots` 或用环境变量指定。Docker 容器内 `HOME=/root`，所以不要依赖 `~`，务必用 `CRG_COURSE_REPO_ROOTS` 注入绝对路径。
+
+**compose 如何对齐**（以 `docker-compose.example.yml` 为例，三个目录缺一不可）：
+
+```yaml
+environment:
+  CRG_COURSE_REPO_ROOTS: /workspace/courses   # ① 工程目录：告诉程序去哪发现仓库
+  CRG_REPORT__OUTPUT_DIR: /workspace/output   # ② 输出目录：覆盖默认报告位置
+volumes:
+  - ./data:/app/data                          # ③ 数据目录：数据库/设置/截图/Logo
+  - /path/to/your/courses:/workspace/courses  # ① 冒号右侧对齐上面的环境变量
+  - /path/to/your/Reports:/workspace/output   # ② 冒号右侧对齐上面的环境变量
+```
+
+> **优先级提示**：报告实际输出目录的选取顺序是「请求指定 > 项目目录 > 设置页的自定义输出目录 > `output_dir`」。若你在「设置」页填过**自定义输出目录**，它会盖过 `CRG_REPORT__OUTPUT_DIR`；Docker 全新部署（数据目录为空）不受影响。另请使用**最新版 compose 模板**——旧模板只挂了工程目录、没有输出目录，报告会默认写进数据目录而非你期望的输出目录。
 
 ---
 
@@ -662,7 +688,7 @@ PyInstaller 不支持交叉编译，因此 `.github/workflows/desktop-build.yml`
 
 精简版只有主程序，没有 `browser/` 目录。**接收方本机需安装以下任一浏览器**：Google Chrome、Microsoft Edge 或 Chromium。导出 PDF 时会自动按 Chrome → Edge → Chromium 顺序选用，无需任何配置。若一个都没有，导出时会给出明确提示。
 
-macOS 精简版是 `.tar.gz`，下载后执行 `tar -xzf course-report-generator-macos-*-slim-v1.6.2.tar.gz` 解压得到 `.app`，拖到「应用程序」即可（首次运行同样按下方方式放行）。
+macOS 精简版是 `.tar.gz`，下载后执行 `tar -xzf course-report-generator-macos-*-slim-v1.6.4.tar.gz` 解压得到 `.app`，拖到「应用程序」即可（首次运行同样按下方方式放行）。
 
 #### macOS 首次运行（DMG）
 
@@ -747,6 +773,7 @@ dist/课程报告生成工具/
 ## 版本历史
 
 ```
+v1.6.4 — 统一工程目录 / 输出目录 / 数据目录三类约定并集中到配置常量；Compose 模板显式挂载并对齐输入输出路径；移除代码里硬编码的本机绝对路径；Word 导出按背景配置启用整页背景，覆盖 python 等模板
 v1.6.2 — 桌面打包默认切换为 Chromium headless shell（体积从约 376MB 降至 210MB）；新增精简版（约 60MB），不内置浏览器、运行时按 Chrome > Edge > Chromium 复用本机浏览器；tag 打包同时发布标准版与 -slim 精简版
 v1.6.1 — 补齐课程阶段芯片与判断来源、长任务离开页面继续与浏览器通知；阶段判断支持启蒙/基础/进阶/综合应用，评价文案随阶段调整
 v1.6.0 — 课程阶段判断（目录/历史报告/手动覆盖）；工作台体验优化三批：建立信任感、减少重复动作、长任务真实进度与取消

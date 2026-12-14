@@ -23,7 +23,7 @@ import uuid
 from dataclasses import dataclass
 from pathlib import Path
 
-from backend.config import get_settings
+from backend.config import DEFAULT_PROJECT_ROOTS, get_settings
 from backend.paths import get_data_root
 from backend.utils.logger import get_logger
 
@@ -161,14 +161,11 @@ def _default_roots() -> list[str]:
             configured = get_settings().report.course_repo_roots
         except Exception:  # pragma: no cover - 配置异常时降级
             configured = []
-        roots = [str(r) for r in configured if str(r).strip()] or [
-            "~/Documents/Workspace/WaliCode",
-        ]
-    # Docker 容器里 HOME=/root，但宿主目录是按原绝对路径挂载进来的。
-    # 补一个已存在的挂载路径作为兜底；宿主机上它与 ~ 展开结果相同，发现时会去重。
-    mounted = "/Users/kylo/Documents/Workspace/WaliCode"
-    if Path(mounted).exists() and mounted not in roots:
-        roots.append(mounted)
+        roots = [str(r) for r in configured if str(r).strip()] or list(
+            DEFAULT_PROJECT_ROOTS
+        )
+    # 工程目录统一由配置默认值或 CRG_COURSE_REPO_ROOTS 注入，
+    # 不再硬编码任何本机绝对路径（Docker 场景由 compose 挂载并注入容器路径）。
     return roots
 
 

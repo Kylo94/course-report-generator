@@ -200,3 +200,50 @@ class TestUserSettings:
 
         # 再次调用不会重复迁移
         assert config_module._migrate_legacy_llm_yaml(tmp_dir, data) is data
+
+
+class TestDirectoryConventions:
+    """三个核心目录（工程 / 输出 / 数据）的默认值与覆盖。"""
+
+    def test_default_directory_constants(self) -> None:
+        """目录常量集中定义，且三者互不混淆。"""
+        assert config_module.DEFAULT_PROJECT_ROOTS
+        assert config_module.DEFAULT_OUTPUT_DIR == "./data/reports"
+        assert config_module.DEFAULT_DATA_DIR == "./data"
+        # 工程根是主目录下的相对配置，输出/数据都在数据目录体系内
+        assert all(str(r).startswith("~") for r in config_module.DEFAULT_PROJECT_ROOTS)
+        assert config_module.DEFAULT_OUTPUT_DIR.startswith(
+            config_module.DEFAULT_DATA_DIR
+        )
+
+    def test_defaults_aligned_across_models(self) -> None:
+        """ReportConfig / DatabaseConfig 的默认值引用同一组目录常量。"""
+        s = Settings()
+        assert s.report.course_repo_roots == list(config_module.DEFAULT_PROJECT_ROOTS)
+        assert s.report.output_dir == config_module.DEFAULT_OUTPUT_DIR
+        assert s.report.screenshot_dir == f"{config_module.DEFAULT_DATA_DIR}/screenshots"
+        assert s.report.asset_dir == f"{config_module.DEFAULT_DATA_DIR}/assets"
+        assert s.database.url == (
+            f"sqlite+aiosqlite:///{config_module.DEFAULT_DATA_DIR}/app.db"
+        )
+
+    def test_course_repo_roots_not_shared_mutable_default(self) -> None:
+        """两个实例的工程目录列表互不共享，避免一处修改污染全局。"""
+        a, b = Settings(), Settings()
+        a.report.course_repo_roots.append("/tmp/extra")
+        assert "/tmp/extra" not in b.report.course_repo_roots
+
+    def test_env_overrides_for_container_paths(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """compose 注入的容器路径能覆盖工程目录与输出目录。"""
+        monkeypatch.setenv("CRG_REPORT__OUTPUT_DIR", "/workspace/output")
+        s = Settings()
+        config_module._apply_env_overrides(s)
+        assert s.report.output_dir == "/workspace/output"
+
+    def test_no_hardcoded_local_absolute_path_in_defaults(self) -> None:
+        """默认配置不再出现本机真实绝对路径（WaliCode 仅作为主目录下的相对名）。"""
+        s = Settings()
+        all_defaults = " ".join(
+            [str(s.report.course_repo_roots), s.report.output_dir, s.database.url]
+        )
+        assert "/Users/kylo" not in all_defaults

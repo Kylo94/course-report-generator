@@ -187,3 +187,18 @@ class TestDiffWithBoundBranch:
         assert diff.branch == "B班"
         assert diff.last_commit.message == "B班第二课"
         assert "jump" in diff.diff_text
+
+
+class TestDefaultRoots:
+    def test_no_hardcoded_local_absolute_path(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """无环境变量时默认根来自配置常量，不含硬编码的本机绝对路径。"""
+        monkeypatch.delenv("CRG_COURSE_REPO_ROOTS", raising=False)
+        roots = git_binding._default_roots()
+        assert roots
+        assert all("/Users/kylo" not in r for r in roots)
+
+    def test_env_override_wins(self, monkeypatch: pytest.MonkeyPatch, tmp_dir: Path) -> None:
+        """CRG_COURSE_REPO_ROOTS 注入的容器路径作为默认根。"""
+        monkeypatch.setenv("CRG_COURSE_REPO_ROOTS", "/workspace/courses")
+        roots = git_binding._default_roots()
+        assert roots == ["/workspace/courses"]

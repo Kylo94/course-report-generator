@@ -6,11 +6,20 @@
 #     然后把下面所有 /path/to/... 改成你自己机器上的真实路径。
 #   这样本地改不影响仓库，仓库模板改了也能推送给其他人。
 #
+# ★ 三个核心目录（本项目约定，务必对齐）★
+#   1. 工程目录（输入）：课程代码仓库扫描根 → 挂载到容器 /workspace/courses，
+#      并通过 CRG_COURSE_REPO_ROOTS 告诉程序去这里发现仓库/分支。
+#   2. 输出目录：生成的 PDF/Word 报告 → 挂载到容器 /workspace/output，
+#      并通过 CRG_REPORT__OUTPUT_DIR 覆盖程序默认输出位置。
+#   3. 数据目录：数据库/设置/截图/Logo → 固定挂载 ./data 到容器 /app/data，
+#      SQLite 默认就在 /app/data/app.db，无需额外环境变量。
+#   挂载的「冒号右侧」必须与对应环境变量的容器路径一致，否则程序读不到。
+#
 # 宿主机端口固定为 8765，只保留一个入口。
 #
 # ★ 需要修改的地方 ★
-#   AI 配置 / 自定义输出目录：启动后访问 http://localhost:8765 的「设置」页面填写。
-#   数据（用户设置与加密密钥）持久化在 ./data 目录。
+#   AI 配置：启动后访问 http://localhost:8765 的「设置」页面填写
+#   （AI Key 加密保存在数据目录 ./data，不会明文写入配置文件）。
 #
 # 常用命令：
 #   docker compose up -d --build  本地构建并启动
@@ -27,12 +36,13 @@ services:
     container_name: course-report
     restart: unless-stopped
 
-    # 容器内 HOME=/root，班级绑定功能按容器内的绝对路径发现课程仓库。
-    # ★ 下面所有 /path/to/... 都是示例，请改成你自己机器上的真实路径 ★
+    # 通过环境变量把程序目录对齐到下方挂载的容器内路径。
+    # ★ 下面两个容器路径是固定约定，不要随意改；改的是 volumes 冒号左侧的宿主机路径 ★
     environment:
-      # 课程仓库的扫描根目录（多个目录用英文逗号分隔）。
-      # 需与下方 volumes 里挂载到容器内的路径保持一致。
+      # 工程目录（输入）：需与 volumes 中课程仓库的容器内路径一致。
       CRG_COURSE_REPO_ROOTS: /workspace/courses
+      # 输出目录：需与 volumes 中报告输出目录的容器内路径一致。
+      CRG_REPORT__OUTPUT_DIR: /workspace/output
 
     # 只发布宿主机 8765 端口（局域网访问 主机名:8765 / 手机/同事访问）
     # 不再提供 8767 入口，避免浏览器打开两个不同 origin 看到不同缓存状态。
@@ -41,13 +51,14 @@ services:
       - "8765:8765"
 
     volumes:
+      # ③ 数据目录（固定）：数据库、用户设置、截图、Logo 等
       - ./data:/app/data
-      # 课程代码目录：冒号右侧需与上面的扫描根目录对应。
-      # 例：/home/you/courses:/workspace/courses
+      # ① 工程目录（输入）：把宿主机的课程代码目录挂进来，右侧固定 /workspace/courses
+      #   例：/home/you/courses:/workspace/courses
       - /path/to/your/courses:/workspace/courses
-      # 报告输出目录（可选）：把宿主机目录挂进容器后，在「设置」页把
-      # 自定义输出目录填成冒号右侧的容器路径（如 /workspace/output）。
-      # - /path/to/your/Reports:/workspace/output
+      # ② 输出目录：报告产物落到这里，右侧固定 /workspace/output
+      #   例：/home/you/Reports:/workspace/output
+      - /path/to/your/Reports:/workspace/output
       # 如需分析其它目录（如桌面、文档），按同样格式继续追加，例如：
       # - /path/to/your/Documents:/workspace/Documents
 

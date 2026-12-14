@@ -44,6 +44,21 @@ log = get_logger("config")
 ENV_PREFIX = "CRG_"
 ENV_DELIM = "__"
 
+# =========================
+# 三个核心目录（集中定义，单一来源）
+# =========================
+# 这里给出的是「桌面版默认值」。Docker 版通过 compose 挂载 + CRG_* 环境变量
+# 覆盖为容器内路径（工程=/workspace/courses，输出=/workspace/output，
+# 数据=/app/data），详见 docker-compose.example.yml 与 README「目录约定」。
+#
+# 1) 工程目录（输入）：课程代码仓库的扫描根目录，支持 ~，向下扫描两层。
+#    对应 report.course_repo_roots，独立环境变量 CRG_COURSE_REPO_ROOTS。
+DEFAULT_PROJECT_ROOTS: list[str] = ["~/Documents/Workspace/WaliCode"]
+# 2) 输出目录：生成的报告 PDF / Word 产物。对应 report.output_dir。
+DEFAULT_OUTPUT_DIR = "./data/reports"
+# 3) 数据目录：SQLite、用户设置、截图、Logo 等运行期数据。
+DEFAULT_DATA_DIR = "./data"
+
 
 def _env(section: str, key: str) -> str | None:
     """读取形如 CRG_SECTION__KEY 的环境变量。"""
@@ -61,7 +76,7 @@ class AppMeta(BaseModel):
 
 
 class DatabaseConfig(BaseModel):
-    url: str = "sqlite+aiosqlite:///./data/app.db"
+    url: str = f"sqlite+aiosqlite:///{DEFAULT_DATA_DIR}/app.db"
     echo: bool = False
 
 
@@ -80,14 +95,16 @@ class ImageConvertConfig(BaseModel):
 
 class ReportConfig(BaseModel):
     default_template: str = "classic"
-    output_dir: str = "./data/reports"
-    screenshot_dir: str = "./data/screenshots"
-    asset_dir: str = "./data/assets"
+    # 输出目录（报告产物）
+    output_dir: str = DEFAULT_OUTPUT_DIR
+    # 数据目录下的子目录（截图 / Logo 资产）
+    screenshot_dir: str = f"{DEFAULT_DATA_DIR}/screenshots"
+    asset_dir: str = f"{DEFAULT_DATA_DIR}/assets"
     custom_output_dir: str = ""
     default_project_dir: str = ""
-    # 班级可绑定的课程仓库搜索根目录（支持 ~；向下扫描两层）
+    # 工程目录（输入）：班级可绑定的课程仓库搜索根目录（支持 ~；向下扫描两层）
     course_repo_roots: list[str] = Field(
-        default_factory=lambda: ["~/Documents/Workspace/WaliCode"]
+        default_factory=lambda: list(DEFAULT_PROJECT_ROOTS)
     )
 
 

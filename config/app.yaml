@@ -17,12 +17,18 @@ server:
   reload: true   # 开发时自动重载
 
 # 报告
+# 三个核心目录约定（桌面默认值；Docker 版由 compose 挂载 + CRG_* 覆盖对齐）：
+#   工程目录（输入）→ report.course_repo_roots，可用 CRG_COURSE_REPO_ROOTS 覆盖
+#   输出目录（报告产物）→ report.output_dir，可用 CRG_REPORT__OUTPUT_DIR 覆盖
+#   数据目录 → ./data（数据库见 database.url、截图/资产见下方 *_dir）
 report:
   default_template: classic
+  # 输出目录
   output_dir: ./data/reports
+  # 数据目录下的子目录
   screenshot_dir: ./data/screenshots
   asset_dir: ./data/assets
-  # 班级可绑定的课程仓库搜索根目录（支持 ~，向下扫描两层）
+  # 工程目录（输入）：班级可绑定的课程仓库搜索根目录（支持 ~，向下扫描两层）
   course_repo_roots:
     - ~/Documents/Workspace/WaliCode
 

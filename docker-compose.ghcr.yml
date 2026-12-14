@@ -9,6 +9,12 @@
 #
 # 注意：与 docker-compose.yml 使用相同的容器名和端口。
 #       如果本地构建版正在运行，先执行 docker compose down。
+#
+# ★ 三个核心目录（本项目约定，务必对齐）★
+#   1. 工程目录（输入）：挂到容器 /workspace/courses，用 CRG_COURSE_REPO_ROOTS 注入
+#   2. 输出目录：挂到容器 /workspace/output，用 CRG_REPORT__OUTPUT_DIR 注入
+#   3. 数据目录：固定挂 ./data 到容器 /app/data（数据库/设置/截图/Logo）
+#   ★ 下面所有 /path/to/... 都是示例，请改成你自己机器上的真实路径 ★
 
 services:
   course-report-generator:
@@ -16,20 +22,22 @@ services:
     container_name: course-report
     restart: unless-stopped
 
-    # 容器内 HOME=/root，班级绑定功能按容器内的绝对路径发现课程仓库。
-    # ★ 下面所有 /path/to/... 都是示例，请改成你自己机器上的真实路径 ★
+    # 环境变量需与下方 volumes 挂载的「冒号右侧」容器路径一致。
     environment:
-      # 课程仓库的扫描根目录（多个目录用英文逗号分隔）。
-      # 需与下方 volumes 里挂载到容器内的路径保持一致。
+      # ① 工程目录（输入）
       CRG_COURSE_REPO_ROOTS: /workspace/courses
+      # ② 输出目录
+      CRG_REPORT__OUTPUT_DIR: /workspace/output
 
     ports:
       - "8765:8765"
 
     volumes:
+      # ③ 数据目录（固定）
       - ./data:/app/data
-      # 把宿主机的课程代码目录挂载到容器，冒号右侧需与上面的扫描根目录对应。
-      # 例：/home/you/courses:/workspace/courses
+      # ① 工程目录（输入），例：/home/you/courses:/workspace/courses
       - /path/to/your/courses:/workspace/courses
+      # ② 输出目录，例：/home/you/Reports:/workspace/output
+      - /path/to/your/Reports:/workspace/output
       # 如需分析其它目录（如桌面、文档），按同样格式继续追加，例如：
       # - /path/to/your/Documents:/workspace/Documents
