@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import zipfile
 from io import BytesIO
 
 import pytest
@@ -389,3 +390,62 @@ class TestMinimalWord:
         # A4、4 页
         assert abs(doc.sections[0].page_width - Mm(210)) < 1000
         assert doc.element.xml.count("pageBreakBefore") == 3
+
+
+class TestTemplateBackgrounds:
+    """所有配置了 background_image 的模板，Word 都应带整页背景（与 PDF 一致）。"""
+
+    BACKGROUNDED = ("classic", "python", "academic", "cartoon", "科技前沿")
+
+    @pytest.mark.parametrize("template_id", BACKGROUNDED)
+    def test_background_anchored_in_header(self, full_record, template_id):
+        """背景图必须以浮于文字下方的方式锚定在页眉，才能每页显示。"""
+        cfg = get_template_config(template_id)
+        assert cfg.get("theme", {}).get("background_image"), template_id
+        doc = _open_docx(generate(full_record, template_config=cfg))
+        header_xml = doc.sections[0].header._element.xml
+        assert "wp:anchor" in header_xml, template_id
+        assert 'behindDoc="1"' in header_xml, template_id
+
+    @pytest.mark.parametrize("template_id", BACKGROUNDED)
+    def test_background_image_embedded(self, full_record, template_id):
+        """背景图必须真正嵌入 docx 包，而不是仅引用外部路径。"""
+        data = generate(full_record, template_config=get_template_config(template_id))
+        with zipfile.ZipFile(BytesIO(data)) as zf:
+            media = [name for name in zf.namelist() if name.startswith("word/media/")]
+        assert media, f"{template_id}: 背景图片未嵌入 docx"
+
+    @pytest.mark.parametrize("template_id", BACKGROUNDED)
+    def test_a4_four_pages_editable_text(self, full_record, template_id):
+        """带背景版式仍须保持 A4、四页、文字可编辑。"""
+        doc = _open_docx(generate(full_record, "张三", get_template_config(template_id)))
+        section = doc.sections[0]
+        assert abs(section.page_width - Mm(210)) < 1000
+        assert abs(section.page_height - Mm(297)) < 1000
+        assert doc.element.xml.count("pageBreakBefore") == 3
+        texts = [p.text for p in doc.paragraphs]
+        for table in doc.tables:
+            for row in table.rows:
+                for cell in row.cells:
+                    texts.extend(p.text for p in cell.paragraphs)
+        all_text = "\n".join(texts)
+        assert "张三" in all_text
+        assert "Python 入门" in all_text
+        assert "课堂互动" in all_text
+
+    def test_python_template_not_using_plain_layout(self, full_record):
+        """python 模板不能退回精简版式（“课程名称：”是其标志性标签）。"""
+        doc = _open_docx(generate(full_record, template_config=get_template_config("python")))
+        assert not any("课程名称：" in p.text for p in doc.paragraphs)
+
+    def test_no_background_template_uses_plain_layout(self, full_record):
+        """未配置背景图的自定义模板仍走精简版式。"""
+        tpl = {"id": "custom", "theme": {"primary_color": "#FF5722"}}
+        doc = _open_docx(generate(full_record, template_config=tpl))
+        assert any("课程名称：" in p.text for p in doc.paragraphs)
+        assert "wp:anchor" not in doc.sections[0].header._element.xml
+
+    def test_minimal_still_has_no_background(self, full_record):
+        """素白极简模板没有背景图，不应被误加整页背景。"""
+        doc = _open_docx(generate(full_record, template_config=get_template_config("minimal")))
+        assert "wp:anchor" not in doc.sections[0].header._element.xml

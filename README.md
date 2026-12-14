@@ -43,7 +43,7 @@ uv run python main.py
 除 Python 外，也支持 C / C++ 工程。把项目文件夹填入“项目文件夹”即可，例如：
 
 ```text
-/Users/kylo/Documents/Workspace/WaliCode/CPlus/01 基本语法
+/path/to/your/courses/CPlus/01 基本语法
 ```
 
 系统会自动识别：
@@ -449,7 +449,7 @@ int main() {
 - 实现方式是把绑定分支上对应文件夹用 `git archive` 导出成**只读快照**（按 commit 缓存于 `data/git-snapshots/`），**不会 checkout、不动 PyCharm / CLI 工作区**，也不要求当前分支里存在该文件夹。
 - 报告记录仍保存教师选择的原始文件夹路径，便于追溯；`ai_meta` 会记录实际使用的 `source_repo` / `source_branch`。
 - 绑定可以随时在班级编辑弹窗里修改或清空；清空后退回读取当前工作区的行为。
-- Docker 部署时容器内 `HOME=/root`，两个 compose 文件已默认设置 `CRG_COURSE_REPO_ROOTS=/Users/kylo/Documents/Workspace/WaliCode`（多个目录用逗号分隔）；换机器时改这一项即可。
+- Docker 部署时容器内 `HOME=/root`，需在 compose 文件里用 `CRG_COURSE_REPO_ROOTS` 指定课程仓库扫描根目录（多个目录用逗号分隔），并通过 volumes 把宿主机目录挂载到容器内的对应路径。案例文件 `docker-compose.ghcr.yml` 里的 `/path/to/your/courses` 等均为示例，请改成你自己机器上的真实路径；本地用的 `docker-compose.yml` 已按本机环境配置好。
 
 ### 切换工作区分支
 
