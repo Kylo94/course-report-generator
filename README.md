@@ -102,7 +102,13 @@ docker compose -f docker-compose.ghcr.yml down
 
 非敏感的应用配置在 **`config/app.yaml`**；AI 配置与默认模板在应用「设置」页面维护，保存到挂载的 `./data/user_settings.json`，API Key 加密保存在系统钥匙串或 `data/.llm_secret.*`。
 
+> **Compose 文件机制**：`docker-compose.example.yml` 是入库的**默认模板**（示例路径，可修改并推送）；`docker-compose.yml` 是你**本地私有副本**（已被 git 忽略，含你的真实挂载路径，改动不会入库）。
+> 首次使用：`cp docker-compose.example.yml docker-compose.yml`，再把其中 `/path/to/...` 换成你的真实路径。仓库默认用法（Dockerfile、`CRG_*` 变量、端口/卷约定等）变更时，改的是模板文件；本地副本需自行对照同步。
+
 ```bash
+# 0. 首次使用：从模板生成本地私有副本并改成真实路径
+cp docker-compose.example.yml docker-compose.yml
+
 # 1. 构建并启动（之后改代码也用这条）
 docker compose up -d --build
 
@@ -116,7 +122,7 @@ docker compose logs -f
 docker compose down
 ```
 
-`docker-compose.yml` 只挂载 `./data` 用于持久化用户设置与加密密钥；宿主机只发布 **8765** 一个入口。设置页面保存后即时生效，无需重启容器。
+`docker-compose.yml` 默认挂载 `./data` 持久化用户设置与加密密钥，并按需要追加课程仓库、报告输出目录的 bind mount；宿主机只发布 **8765** 一个入口。设置页面保存后即时生效，无需重启容器。
 
 > **构建缓存**：Dockerfile 把 Playwright 浏览器下载目录挂到 BuildKit cache mount，并把 README 从依赖层解耦。改代码或改 README 后重新 `docker compose up -d --build`，不会重新下载 Chromium（需启用 BuildKit，Docker Desktop 默认已启用）。GitHub Actions 构建也沿用 GHA 层缓存。
 
@@ -190,7 +196,7 @@ services:
 - Logo 资产
 - 自定义模板
 
-如需将数据存储到宿主机特定目录，修改 `docker-compose.yml` 中的卷映射：
+如需将数据存储到宿主机特定目录，修改本地 `docker-compose.yml` 中的卷映射（改默认模板请改 `docker-compose.example.yml`）：
 
 ```yaml
 volumes:
@@ -449,7 +455,7 @@ int main() {
 - 实现方式是把绑定分支上对应文件夹用 `git archive` 导出成**只读快照**（按 commit 缓存于 `data/git-snapshots/`），**不会 checkout、不动 PyCharm / CLI 工作区**，也不要求当前分支里存在该文件夹。
 - 报告记录仍保存教师选择的原始文件夹路径，便于追溯；`ai_meta` 会记录实际使用的 `source_repo` / `source_branch`。
 - 绑定可以随时在班级编辑弹窗里修改或清空；清空后退回读取当前工作区的行为。
-- Docker 部署时容器内 `HOME=/root`，需在 compose 文件里用 `CRG_COURSE_REPO_ROOTS` 指定课程仓库扫描根目录（多个目录用逗号分隔），并通过 volumes 把宿主机目录挂载到容器内的对应路径。案例文件 `docker-compose.ghcr.yml` 里的 `/path/to/your/courses` 等均为示例，请改成你自己机器上的真实路径；本地用的 `docker-compose.yml` 已按本机环境配置好。
+- Docker 部署时容器内 `HOME=/root`，需在 compose 文件里用 `CRG_COURSE_REPO_ROOTS` 指定课程仓库扫描根目录（多个目录用逗号分隔），并通过 volumes 把宿主机目录挂载到容器内的对应路径。模板文件 `docker-compose.example.yml`（本地构建版）与案例文件 `docker-compose.ghcr.yml`（GHCR 镜像版）里的 `/path/to/your/courses` 等均为示例，请改成你自己机器上的真实路径；本地实际使用的 `docker-compose.yml` 是从模板复制的私有副本（已被 git 忽略）。
 
 ### 切换工作区分支
 

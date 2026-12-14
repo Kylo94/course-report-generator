@@ -1,0 +1,64 @@
+# 课程报告生成工具 — 本地构建版 Docker Compose 模板
+#
+# ★ 这是入库的「默认模板」，可随意修改并提交推送 ★
+#   本地实际使用的是 docker-compose.yml（已从 git 移除追踪、不会入库）：
+#     cp docker-compose.example.yml docker-compose.yml   # 首次使用
+#     然后把下面所有 /path/to/... 改成你自己机器上的真实路径。
+#   这样本地改不影响仓库，仓库模板改了也能推送给其他人。
+#
+# 宿主机端口固定为 8765，只保留一个入口。
+#
+# ★ 需要修改的地方 ★
+#   AI 配置 / 自定义输出目录：启动后访问 http://localhost:8765 的「设置」页面填写。
+#   数据（用户设置与加密密钥）持久化在 ./data 目录。
+#
+# 常用命令：
+#   docker compose up -d --build  本地构建并启动
+#   docker compose restart         改完配置重启
+#   docker compose logs -f         查看日志
+#   docker compose down            停止
+
+services:
+  course-report-generator:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: course-report-generator:local
+    container_name: course-report
+    restart: unless-stopped
+
+    # 容器内 HOME=/root，班级绑定功能按容器内的绝对路径发现课程仓库。
+    # ★ 下面所有 /path/to/... 都是示例，请改成你自己机器上的真实路径 ★
+    environment:
+      # 课程仓库的扫描根目录（多个目录用英文逗号分隔）。
+      # 需与下方 volumes 里挂载到容器内的路径保持一致。
+      CRG_COURSE_REPO_ROOTS: /workspace/courses
+
+    # 只发布宿主机 8765 端口（局域网访问 主机名:8765 / 手机/同事访问）
+    # 不再提供 8767 入口，避免浏览器打开两个不同 origin 看到不同缓存状态。
+    # 第一次启用 8765 时，macOS 可能弹防火墙授权，务必点"允许"。
+    ports:
+      - "8765:8765"
+
+    volumes:
+      - ./data:/app/data
+      # 课程代码目录：冒号右侧需与上面的扫描根目录对应。
+      # 例：/home/you/courses:/workspace/courses
+      - /path/to/your/courses:/workspace/courses
+      # 报告输出目录（可选）：把宿主机目录挂进容器后，在「设置」页把
+      # 自定义输出目录填成冒号右侧的容器路径（如 /workspace/output）。
+      # - /path/to/your/Reports:/workspace/output
+      # 如需分析其它目录（如桌面、文档），按同样格式继续追加，例如：
+      # - /path/to/your/Documents:/workspace/Documents
+
+# 注释掉的命名卷（保留作为备选写法）：
+#   - crg_data:/app/data
+#
+# 两者的区别：
+#   命名卷（crg_data）— 数据存放在 Docker 管理目录（~/Library/Containers/...），
+#                     适合纯容器场景，但本地看不到、不便直接备份/编辑。
+#   bind mount       — 直接用宿主机 ./data 目录，方便备份、查看、跨容器复用。
+#                     macOS 上首次启动会略慢（virtiofs），但对 SQLite + 静态文件无感。
+
+volumes:
+  crg_data:
