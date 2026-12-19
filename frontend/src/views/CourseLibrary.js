@@ -42,8 +42,9 @@ const CourseLibraryView = {
             <template #header>📚 课程库结构</template>
             <el-tree
               v-if="treeData.length"
+              ref="treeRef"
               :data="treeData" :props="treeProps" node-key="key"
-              :default-expand-all="true" :expand-on-click-node="false"
+              :default-expanded-keys="defaultExpandedKeys" :expand-on-click-node="false"
               @node-click="onNodeClick"
             >
               <template #default="{ node, data }">
@@ -220,6 +221,7 @@ const CourseLibraryView = {
       lessons: [],
       treeData: [],
       treeProps: { children: 'children', label: 'label' },
+      defaultExpandedKeys: [],
       currentKey: null,
       currentStage: null,
       currentChapter: null,
@@ -292,6 +294,10 @@ const CourseLibraryView = {
           loaded: false,
         })),
       }));
+      // 默认展开到阶段层；用户手动展开的章/节由 el-tree 自己维护，互不干扰
+      this.defaultExpandedKeys = this.treeData.flatMap((t) => [
+        t.key, ...(t.children || []).map((s) => s.key),
+      ]);
     },
     async onNodeClick(data) {
       this.currentKey = data.key;
@@ -307,7 +313,8 @@ const CourseLibraryView = {
         this.stageEditName = data.data.name;
         if (!data.loaded) {
           const r = await API.courses.chapters(data.data.id);
-          data.children = (r.items || []).map((ch) => ({
+          // 局部替换：保持节点引用稳定，不影响其他已展开分支
+          data.children.splice(0, data.children.length, ...(r.items || []).map((ch) => ({
             key: 'chapter:' + ch.id,
             label: ch.name,
             icon: '📘',
@@ -315,10 +322,8 @@ const CourseLibraryView = {
             data: ch,
             children: [],
             loaded: false,
-          }));
+          })));
           data.loaded = true;
-          // 触发视图更新
-          this.treeData = JSON.parse(JSON.stringify(this.treeData));
           this.currentKey = data.key;
         }
         this.chapters = data.children.map((c) => c.data);
@@ -330,16 +335,15 @@ const CourseLibraryView = {
         this.currentChapter = data.data;
         if (!data.loaded) {
           const r = await API.courses.lessons(data.data.id);
-          data.children = (r.items || []).map((ls) => ({
+          data.children.splice(0, data.children.length, ...(r.items || []).map((ls) => ({
             key: 'lesson:' + ls.id,
             label: ls.name,
             icon: '📄',
             type: 'lesson',
             data: ls,
             source: ls.source,
-          }));
+          })));
           data.loaded = true;
-          this.treeData = JSON.parse(JSON.stringify(this.treeData));
           this.currentKey = data.key;
         }
         return;

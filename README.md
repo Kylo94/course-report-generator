@@ -789,7 +789,10 @@ dist/课程报告生成工具/
 
 ```bash
 # 1) 按 Python 常规课目录重建课程库（阶段 › 章 › 节）
-#    只导入「导出报告里上过、且目录里存在」的 Python 课程；知识点从报告聚合
+#    只导入「导出报告里上过、且目录里存在」的 Python 课程；
+#    合并节（如 4-8.奥特曼历险记）按目录课时编号拆成多节；
+#    节名保留序号；知识点从报告聚合；
+#    效果图取自报告 run_screenshots、代码图取自 code_screenshots（即课程默认展示图/过程图）
 #    路径默认是 ~/Documents/Workspace/WaliCode/python课程/常规课
 .venv/bin/python tools/rebuild_python_courses.py --dry-run   # 演练
 .venv/bin/python tools/rebuild_python_courses.py            # 重建（先备份数据库）

@@ -4,8 +4,12 @@
 只重建 course_stages / course_chapters / course_lessons 三张表；
 学生、批量报告、上课记录、评分、成长曲线等数据一律不动。
 
-课程节范围：导出报告里出现过、且能在 Python 常规课目录中找到的课程；
-知识点按规范化课程名从报告（course_records 优先）聚合。
+规则：
+- 只导入「导出报告里出现过、且目录里存在」的 Python 课程；
+- 合并节（如 4-8.奥特曼历险记）按目录课时编号拆成多节；
+- 节名保留序号前缀（如 "1.小火车"、"4.奥特曼历险记"）；
+- 知识点、效果图、代码图按报告主题里的课时号分配到对应节；
+  效果图取自 run_screenshots，代码图取自 code_screenshots。
 
 用法：
     .venv/bin/python tools/rebuild_python_courses.py --dry-run   # 演练，不写库
@@ -24,6 +28,22 @@ DEFAULT_ROOT = Path.home() / "Documents/Workspace/WaliCode/python课程/常规�
 DEFAULT_DB = Path(__file__).resolve().parent.parent / "data/app.db"
 LEVELS = ["Level 0", "Level 1", "Level 2_V1", "Level 2_V2", "Level 3"]
 
+CN_NUM = {"一": 1, "二": 2, "三": 3, "四": 4, "五": 5,
+          "六": 6, "七": 7, "八": 8, "九": 9, "十": 10}
+
+
+def cn2num(s: str) -> int | None:
+    if s.isdigit():
+        return int(s)
+    if s in CN_NUM:
+        return CN_NUM[s]
+    if s.startswith("十"):
+        return 10 + CN_NUM.get(s[1:], 0)
+    if "十" in s:
+        a, b = s.split("十", 1)
+        return CN_NUM.get(a, 1) * 10 + CN_NUM.get(b, 0)
+    return None
+
 
 def strip_no(name: str) -> str:
     """去掉目录名的序号前缀：1.小火车 / 15-16.绘制小汽车 / 41 神奇的二维码。"""
@@ -31,23 +51,37 @@ def strip_no(name: str) -> str:
 
 
 def norm(s: str) -> str:
-    """课程名规范化，用于报告主题与目录课程名匹配。"""
+    """课程名规范化，用于报告主题与目录课程名匹配（不含课时号）。"""
     s = strip_no(s)
     s = re.sub(r"\s+", "", s)
     s = re.sub(r"[（(]\d+[)）]$", "", s)
-    s = re.sub(r"第?[一二三四五六七八九十\d]+课$", "", s)
+    s = re.sub(r"第?[一二三四五六七八九十\d]+[课节]$", "", s)
+    s = re.sub(r"[A-Za-z]+$", "", s) if s.endswith("Demo") else s
     s = re.sub(r"\d+$", "", s)
     return s
 
 
+def parse_lesson_no(topic: str) -> int | None:
+    """从报告主题里提取课时号：第X课 / 第X节 / X / (X) / 结尾数字。"""
+    m = re.search(r"第?([一二三四五六七八九十\d]+)[课节]", topic)
+    if m:
+        return cn2num(m.group(1))
+    m = re.search(r"[（(](\d+)[)）]$", topic)
+    if m:
+        return int(m.group(1))
+    m = re.search(r"\s(\d+)$", topic)
+    if m:
+        return int(m.group(1))
+    m = re.search(r"(\d+)$", topic)
+    if m:
+        return int(m.group(1))
+    return None
+
+
 def clean_kp(item: str) -> str | None:
-    """清洗单条知识点：过滤脏数据（拼接长句、空串）。"""
     item = re.sub(r"\s+", " ", item).strip()
-    if not item:
+    if not item or len(item) > 40:
         return None
-    if len(item) > 40:
-        return None
-    # 明显是多个知识点被错误拼成一句（含逗号且过长）
     if item.count("，") >= 3 and len(item) > 30:
         return None
     return item
@@ -70,93 +104,120 @@ def parse_kps(value: str | None) -> list[str]:
     return out
 
 
-def collect_dir_courses(root: Path) -> list[tuple[str, str, int]]:
-    """返回 (level, 课程目录名, 排序序号) 列表。"""
-    result: list[tuple[str, str, int]] = []
+def parse_urls(value: str | None) -> list[str]:
+    if not value:
+        return []
+    try:
+        data = json.loads(value)
+    except (ValueError, TypeError):
+        return []
+    if not isinstance(data, list):
+        return []
+    return [str(x) for x in data if isinstance(x, str) and x.strip()]
+
+
+def collect_dir_courses(root: Path) -> list[tuple[str, str, int, int]]:
+    """返回 (level, 目录名, 起始课时, 结束课时)。单课时目录 start==end。"""
+    result: list[tuple[str, str, int, int]] = []
     for level in LEVELS:
         p = root / level
         if not p.is_dir():
             continue
-        courses = [
-            d.name for d in p.iterdir()
-            if d.is_dir() and not d.name.startswith(".") and d.name != "__pycache__"
-        ]
-        for name in courses:
-            m = re.match(r"^(\d+)", name)
-            order = int(m.group(1)) if m else 999
-            result.append((level, name, order))
+        for d in p.iterdir():
+            if not d.is_dir() or d.name.startswith(".") or d.name == "__pycache__":
+                continue
+            m = re.match(r"^(\d+)(?:-(\d+))?[\.、\s]+", d.name)
+            if not m:
+                result.append((level, d.name, 999, 999))
+                continue
+            start = int(m.group(1))
+            end = int(m.group(2)) if m.group(2) else start
+            result.append((level, d.name, start, end))
     return result
 
 
-def collect_report_kps(conn: sqlite3.Connection) -> dict[str, list[str]]:
-    """按规范化课程名聚合报告里的知识点。course_records 优先，batch_reports 补充。"""
-    kp_map: dict[str, list[str]] = defaultdict(list)
+def collect_report_data(conn: sqlite3.Connection) -> dict[str, dict]:
+    """按规范化课程名聚合报告数据：知识点、效果图、代码图，以及按课时号的分组。"""
+    data: dict[str, dict] = defaultdict(lambda: {
+        "kps": [], "effect": [], "code": [], "by_lesson": defaultdict(lambda: {
+            "kps": [], "effect": [], "code": []
+        }),
+    })
 
-    def add(topic: str | None, kps: list[str]) -> None:
-        if not topic or not kps:
-            return
+    def add(topic, kps, effect, code):
         key = norm(topic)
         if not key:
             return
-        for kp in kps:
-            if kp not in kp_map[key]:
-                kp_map[key].append(kp)
+        bucket = data[key]
+        lesson_no = parse_lesson_no(topic)
+        targets = [bucket]
+        if lesson_no is not None:
+            targets.append(bucket["by_lesson"][lesson_no])
+        for t in targets:
+            for kp in kps:
+                if kp not in t["kps"]:
+                    t["kps"].append(kp)
+            for img in effect:
+                if img not in t["effect"]:
+                    t["effect"].append(img)
+            for img in code:
+                if img not in t["code"]:
+                    t["code"].append(img)
 
-    for topic, kp in conn.execute(
+    rows = conn.execute(
+        "SELECT course_topic, knowledge_points, run_screenshots, code_screenshots "
+        "FROM batch_reports WHERE course_topic IS NOT NULL AND course_topic != ''"
+    ).fetchall()
+    for topic, kp, run, code in rows:
+        add(topic, parse_kps(kp), parse_urls(run), parse_urls(code))
+
+    rows = conn.execute(
         "SELECT course_topic, knowledge_points FROM course_records "
         "WHERE course_topic IS NOT NULL AND course_topic != ''"
-    ):
-        add(topic, parse_kps(kp))
+    ).fetchall()
+    for topic, kp in rows:
+        add(topic, parse_kps(kp), [], [])
 
-    for topic, kp in conn.execute(
-        "SELECT course_topic, knowledge_points FROM batch_reports "
-        "WHERE course_topic IS NOT NULL AND course_topic != ''"
-    ):
-        add(topic, parse_kps(kp))
-
-    return dict(kp_map)
-
-
-def collect_report_topics(conn: sqlite3.Connection) -> set[str]:
-    """报告里出现过课程主题的规范化集合。"""
-    topics: set[str] = set()
-    for (topic,) in conn.execute(
-        "SELECT course_topic FROM batch_reports "
-        "WHERE course_topic IS NOT NULL AND course_topic != ''"
-    ):
-        key = norm(topic)
-        if key:
-            topics.add(key)
-    for (topic,) in conn.execute(
-        "SELECT course_topic FROM course_records "
-        "WHERE course_topic IS NOT NULL AND course_topic != ''"
-    ):
-        key = norm(topic)
-        if key:
-            topics.add(key)
-    return topics
+    # 递归转普通 dict
+    for bucket in data.values():
+        bucket["by_lesson"] = dict(bucket["by_lesson"])
+    return dict(data)
 
 
 def plan(conn: sqlite3.Connection, root: Path) -> dict:
     dir_courses = collect_dir_courses(root)
-    report_topics = collect_report_topics(conn)
-    kp_map = collect_report_kps(conn)
+    report_data = collect_report_data(conn)
+    report_topics = set(report_data.keys())
 
-    # 只保留报告命中的目录课程
-    lessons = []
-    for level, dirname, order in dir_courses:
+    lessons: list[dict] = []
+    for level, dirname, start, end in dir_courses:
         key = norm(dirname)
         if key not in report_topics:
             continue
-        lessons.append({
-            "level": level,
-            "name": strip_no(dirname),   # 节名去掉序号，便于工作台选课
-            "dirname": dirname,
-            "order": order,
-            "knowledge_points": kp_map.get(key, []),
-        })
+        bucket = report_data[key]
+        base = strip_no(dirname)
+        # 报告里出现的最小课时号，用于把"第1课"映射到目录起始课时
+        report_nos = sorted(bucket["by_lesson"].keys())
+        for lesson_no in range(start, end + 1):
+            # 报告课时号 -> 目录课时号：按报告中课时序号位置对齐
+            idx = lesson_no - start
+            report_no = report_nos[idx] if idx < len(report_nos) else (report_nos[-1] if report_nos else None)
+            src = bucket["by_lesson"].get(report_no, {}) if report_no is not None else {}
+            kps = src.get("kps") or bucket["kps"]
+            effect = src.get("effect") or bucket["effect"]
+            code = src.get("code") or bucket["code"]
+            # 单课时目录不加"第X课"后缀；合并节加
+            name = f"{lesson_no}.{base}" if end > start else f"{start}.{base}"
+            lessons.append({
+                "level": level,
+                "name": name,
+                "dirname": dirname,
+                "order": lesson_no,
+                "knowledge_points": kps,
+                "showcase_image": effect[0] if effect else None,
+                "process_image": code[0] if code else None,
+            })
 
-    # 按 level 顺序、目录序号排序
     level_order = {lv: i for i, lv in enumerate(LEVELS)}
     lessons.sort(key=lambda x: (level_order.get(x["level"], 99), x["order"]))
 
@@ -174,7 +235,6 @@ def plan(conn: sqlite3.Connection, root: Path) -> dict:
 
 def rebuild(conn: sqlite3.Connection, data: dict) -> dict:
     cur = conn.cursor()
-    # 只清课程库三级表，不动其他数据
     for table in ("course_lessons", "course_chapters", "course_stages"):
         cur.execute(f"DELETE FROM {table}")
 
@@ -186,6 +246,7 @@ def rebuild(conn: sqlite3.Connection, data: dict) -> dict:
 
     lesson_count = 0
     kp_count = 0
+    img_count = 0
     for li, level in enumerate(LEVELS):
         chapter_lessons = data["chapters"].get(level, [])
         cur.execute(
@@ -197,14 +258,17 @@ def rebuild(conn: sqlite3.Connection, data: dict) -> dict:
             kps = json.dumps(lesson["knowledge_points"], ensure_ascii=False)
             cur.execute(
                 "INSERT INTO course_lessons "
-                "(chapter_id, name, knowledge_points, content, source, sort_order) "
-                "VALUES (?, ?, ?, ?, ?, ?)",
-                (chapter_id, lesson["name"], kps, "", "batch", oi),
+                "(chapter_id, name, knowledge_points, content, source, sort_order, "
+                "default_showcase_image, default_process_image) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (chapter_id, lesson["name"], kps, "", "batch", oi,
+                 lesson["showcase_image"], lesson["process_image"]),
             )
             lesson_count += 1
             kp_count += len(lesson["knowledge_points"])
+            img_count += bool(lesson["showcase_image"]) + bool(lesson["process_image"])
     conn.commit()
-    return {"stage_id": stage_id, "lessons": lesson_count, "kps": kp_count}
+    return {"stage_id": stage_id, "lessons": lesson_count, "kps": kp_count, "images": img_count}
 
 
 def main() -> None:
@@ -228,6 +292,8 @@ def main() -> None:
         "rebuild_lessons": len(data["lessons"]),
         "chapters": {lv: len(cs) for lv, cs in data["chapters"].items()},
         "lessons_with_kp": sum(1 for x in data["lessons"] if x["knowledge_points"]),
+        "lessons_with_showcase": sum(1 for x in data["lessons"] if x["showcase_image"]),
+        "lessons_with_process": sum(1 for x in data["lessons"] if x["process_image"]),
         "total_kps": sum(len(x["knowledge_points"]) for x in data["lessons"]),
     }
     print(json.dumps(report, ensure_ascii=False, indent=2))
@@ -236,7 +302,8 @@ def main() -> None:
         for level, lessons in data["chapters"].items():
             print(f"\n=== {level} ({len(lessons)} 节) ===")
             for x in lessons:
-                print(f"  {x['dirname']} -> {x['name']}  kp={len(x['knowledge_points'])}")
+                flags = ("图" if x["showcase_image"] else "-") + ("/" if x["process_image"] else "-")
+                print(f"  {x['dirname']:22} -> {x['name']:22} kp={len(x['knowledge_points']):2d} {flags}")
 
     if args.dry_run:
         print("\n[dry-run] 未写数据库")
