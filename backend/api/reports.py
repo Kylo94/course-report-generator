@@ -1124,6 +1124,14 @@ async def batch_generate_reports(
         batch = await batch_svc.create_batch_report(session, batch_data)
         batch_id = batch.id
         log.info("批量报告创建成功: id=%s class=%s", batch_id, klass.name)
+
+        # P2: 课程库自动登记（best-effort，失败绝不影响报告生成主流程）
+        try:
+            from backend.services.course_library import auto_register_from_batch
+
+            await auto_register_from_batch(session, batch)
+        except Exception as reg_err:  # noqa: BLE001
+            log.warning("课程库自动登记失败（不影响报告）: %s", reg_err)
     except Exception as e:
         log.exception("创建批量报告失败: %s", e)
 

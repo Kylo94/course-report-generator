@@ -218,6 +218,27 @@ const API = {
     put(batchId, scores) { return API.put(`/api/batch-reports/${batchId}/scores`, { scores }); },
   },
 
+  courses: {
+    stages(courseType) { return API.get(`/api/course-stages${courseType ? '?course_type=' + encodeURIComponent(courseType) : ''}`); },
+    createStage(data) { return API.post('/api/course-stages', data); },
+    updateStage(id, data) { return API.patch(`/api/course-stages/${id}`, data); },
+    deleteStage(id) { return API.delete(`/api/course-stages/${id}`); },
+    chapters(stageId) { return API.get(`/api/course-stages/${stageId}/chapters`); },
+    createChapter(data) { return API.post('/api/course-chapters', data); },
+    updateChapter(id, data) { return API.patch(`/api/course-chapters/${id}`, data); },
+    deleteChapter(id) { return API.delete(`/api/course-chapters/${id}`); },
+    lessons(chapterId) { return API.get(`/api/course-chapters/${chapterId}/lessons`); },
+    createLesson(data) { return API.post('/api/course-lessons', data); },
+    getLesson(id) { return API.get(`/api/course-lessons/${id}`); },
+    updateLesson(id, data) { return API.patch(`/api/course-lessons/${id}`, data); },
+    deleteLesson(id) { return API.delete(`/api/course-lessons/${id}`); },
+    search(q, limit = 20) { return API.get(`/api/course-lessons/search?q=${encodeURIComponent(q)}&limit=${limit}`); },
+    importFolder(folder) { return API.post('/api/course-lessons/import-folder', { folder }); },
+    aiParse(data) { return API.post('/api/course-lessons/ai-parse', data); },
+    autoFromReport(batchId) { return API.post('/api/course-lessons/auto-from-report', { batch_id: batchId }); },
+    uploadImage(lessonId, kind, file) { return API.upload(`/api/course-lessons/${lessonId}/default-image?kind=${kind}`, file); },
+  },
+
   // =====================
   // AI API
   // =====================
