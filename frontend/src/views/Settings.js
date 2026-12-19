@@ -112,11 +112,11 @@ const SettingsView = {
               <el-checkbox label="long">长图</el-checkbox>
             </el-checkbox-group>
             <span style="margin-left:8px;color:#909399;font-size:12px;">
-              可多选，一次导出全部勾选格式；至少勾选一种。背景与 Logo 由「导出预设」统一控制。
+              可多选，一次导出全部勾选格式；至少勾选一种。背景与 Logo 由「模板管理」中的模板决定。
             </span>
           </el-form-item>
           <el-form-item>
-            <el-button link type="primary" @click="Router.navigate('presets')">管理导出预设 →</el-button>
+            <el-button link type="primary" @click="Router.navigate('templates')">管理模板 →</el-button>
           </el-form-item>
         </el-form>
       </el-card>

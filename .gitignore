@@ -112,6 +112,7 @@ dist_run.log
 config/llm.yaml
 config/app.yaml.local
 data/user_settings.json
+data/user_settings.json.bak-*
 data/.llm_secret.key
 data/.llm_secret.enc
 .env

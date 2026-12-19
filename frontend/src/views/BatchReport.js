@@ -600,13 +600,13 @@ const BatchReportView = {
                 </el-checkbox-group>
               </div>
               <div class="export-settings-field" style="grid-column:1 / -1;">
-                <div class="export-settings-label">导出预设（背景 / Logo，三种格式通用）</div>
-                <el-select v-model="exportPresetId" clearable placeholder="不使用预设（按模板默认设置）" style="width:100%;">
-                  <el-option v-for="p in exportPresets" :key="p.id"
-                    :label="p.name + (p.is_default ? '（默认）' : '')" :value="p.id" />
-                </el-select>
+                <div class="export-settings-label">报告外观（背景 / Logo）</div>
+                <div style="font-size:13px;color:#606266;line-height:1.6;">
+                  由右侧「公共设置 · 模板」决定，当前：<b style="color:#409eff;">{{ currentTemplateName }}</b>。
+                  要更换背景或 Logo，请到「模板管理」编辑对应模板或新建模板。
+                </div>
                 <div style="font-size:12px;color:#909399;margin-top:4px;">
-                  <el-button link type="primary" size="small" @click="Router.navigate('presets')">管理导出预设 →</el-button>
+                  <el-button link type="primary" size="small" @click="Router.navigate('templates')">管理模板 →</el-button>
                 </div>
               </div>
             </div>
@@ -1039,8 +1039,6 @@ const BatchReportView = {
       // P4: 导出设置（日期登记 / 格式多选 / 预设 / 审查）
       exportDate: '',
       exportFormats: ['pdf', 'word'],
-      exportPresetId: null,
-      exportPresets: [],
       exportCheckResult: null,
       checking: false,
       savingAll: false,
@@ -1160,6 +1158,11 @@ const BatchReportView = {
         ? this.exportCheckResult.issues
         : [];
     },
+    /** 当前模板显示名（外观由模板决定，预设已合并进模板） */
+    currentTemplateName() {
+      const t = (this.templateList || []).find(x => x.id === this.config.template_id);
+      return t ? t.name : (this.config.template_id || '默认模板');
+    },
     /** P4: 已选格式的可读标签 */
     exportFormatLabel() {
       const labels = { word: 'Word', pdf: 'PDF', long: '长图' };
@@ -1243,7 +1246,6 @@ const BatchReportView = {
       if (step === 3 && this.batchId && !this.dimensions.length) this.loadScores();
       if (step === 4) {
         if (!this.exportDate) this.exportDate = this.config.course_date || '';
-        this.loadExportPresets();
         this.runExportCheck();
       }
     },
@@ -1264,6 +1266,7 @@ const BatchReportView = {
     await this._loadDefaultProjectDir();
     await this._loadDefaultOutputDir();
     await this._loadAutoSaveSetting();
+    await this._loadExportFormats();
     this._startAutoSaveTimer();
     // 检查是否通过 URL 参数加载已有批量报告
     const params = Router.getParams();
@@ -1800,6 +1803,18 @@ const BatchReportView = {
           this.autoSaveIntervalSeconds = sec;
         }
       } catch (_) { /* 使用默认 30 秒 */ }
+    },
+
+    // 从系统设置加载导出格式（含长图），让第 4 步默认勾选与设置页一致
+    async _loadExportFormats() {
+      try {
+        const s = await API.settings.get();
+        const formats = Array.isArray(s.export_formats) ? s.export_formats : null;
+        if (formats && formats.length) {
+          const valid = formats.filter(f => ['pdf', 'word', 'long'].includes(f));
+          if (valid.length) this.exportFormats = valid;
+        }
+      } catch (_) { /* 使用默认 pdf + word */ }
     },
 
     _startAutoSaveTimer() {
@@ -2718,20 +2733,7 @@ const BatchReportView = {
       }
     },
 
-    // ===== P4: 导出预设 / 审查 =====
-    async loadExportPresets() {
-      try {
-        const result = await API.exportPresets.list();
-        this.exportPresets = result.items || [];
-        if (this.exportPresetId === null) {
-          const def = this.exportPresets.find(p => p.is_default);
-          if (def) this.exportPresetId = def.id;
-        }
-      } catch (e) {
-        console.warn('加载导出预设失败:', e);
-      }
-    },
-
+    // ===== P4: 导出审查 =====
     onExportDateChanged() {
       this.exportCheckResult = null;
     },
@@ -2761,8 +2763,7 @@ const BatchReportView = {
       return {
         student_ids: studentIds,
         formats: this.exportFormats,
-        course_date: this.exportDate,
-        preset_id: this.exportPresetId,
+        course_date: this.exportDate || this.config.course_date || '',
         template_id: this.config.template_id,
         output_dir: this.config.output_dir,
         screenshot_paths: this.config.screenshot_paths,
@@ -2772,30 +2773,49 @@ const BatchReportView = {
       };
     },
 
-    // ===== 导出报告（PDF + Word） =====
+    // ===== 导出单个学生（走统一导出接口，遵循格式/预设/日期/审查设置） =====
     async exportSingleReport(row) {
       if (!this.batchId) return;
       await this.autoSaveShared();
-      let pdfOk = false;
-      let wordOk = false;
-      try {
-        await API.batchReports.exportPdf(this.batchId, row.student_id, this.config.template_id, this.config.output_dir, this.config.screenshot_paths, this.config.code_screenshots, this.config.homework_screenshots, this.config.run_screenshots);
-        pdfOk = true;
-      } catch (e) {
-        console.error('导出 PDF 失败:', row.student_name, e);
+      if (!this.exportFormats.length) {
+        this.$message.warning('请先在导出设置中勾选至少一种导出格式');
+        return;
+      }
+      // 单份导出也需要日期；未登记时用批次已有日期兜底
+      const date = this.exportDate || this.config.course_date || '';
+      if (!date) {
+        this.$message.warning('请先登记上课日期（导出设置第 4 步）');
+        return;
       }
       try {
-        await API.batchReports.exportWord(this.batchId, row.student_id, this.config.template_id, this.config.output_dir, this.config.screenshot_paths, this.config.code_screenshots, this.config.homework_screenshots, this.config.run_screenshots);
-        wordOk = true;
+        const result = await API.batchReports.exportSelected(
+          this.batchId,
+          this._exportPayload([row.student_id]),
+        );
+        if (result.blocked) {
+          const issue = (result.issues || [])[0];
+          this.$message.error(
+            '导出被拦截：' + (issue ? issue.message : '请先补齐图片与日期')
+          );
+          this.exportCheckResult = { ok: false, issues: result.issues || [] };
+          return;
+        }
+        const parts = [];
+        if (result.success > 0) {
+          const out = (result.results || [])[0] || {};
+          if (out.pdf_path) parts.push('PDF');
+          if (out.docx_path) parts.push('Word');
+          if (out.jpg_path) parts.push('长图');
+          this.$message.success(
+            row.student_name + ' 报告已导出' + (parts.length ? '（' + parts.join(' + ') + '）' : '')
+          );
+        } else {
+          const err = (result.errors || [])[0];
+          this.$message.error(row.student_name + ' 导出失败：' + (err ? err.error : '未知错误'));
+        }
       } catch (e) {
-        console.error('导出 Word 失败:', row.student_name, e);
-      }
-      if (pdfOk && wordOk) {
-        this.$message.success(row.student_name + ' 报告已导出（PDF + Word）');
-      } else if (pdfOk || wordOk) {
-        this.$message.warning(row.student_name + ' 部分导出成功：' + (pdfOk ? 'PDF ' : '') + (wordOk ? 'Word' : ''));
-      } else {
-        this.$message.error(row.student_name + ' 导出失败');
+        console.error('导出失败:', row.student_name, e);
+        this.$message.error(row.student_name + ' 导出失败：' + e.message);
       }
     },
 
@@ -2837,7 +2857,7 @@ const BatchReportView = {
           this.batchId, row.student_id, this.config.template_id,
           this.config.screenshot_paths, this.config.code_screenshots,
           this.config.homework_screenshots, this.config.run_screenshots,
-          overrides, this.exportPresetId,
+          overrides, null,
           this.exportDate || this.config.course_date,
         );
         this.previewHtml = html;

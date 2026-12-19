@@ -18,11 +18,11 @@ const TemplateManagerView = {
       </div>
 
       <el-alert
-        title="模板决定报告的版式和默认外观（字体 / 颜色 / 背景 / Logo / 边距）；导出预设是套在模板之上的外观方案，用于快速切换，不改动报告内容。"
+        title="模板 = 报告的版式 + 外观方案（字体 / 颜色 / 背景 / Logo / 边距）。想换一套外观，就新建或切换模板；报告工作台右侧可直接选模板。"
         type="info" :closable="false" show-icon style="margin-bottom:16px;"
       />
       <div style="color:#909399;font-size:12px;margin:-8px 0 16px 4px;">
-        这里修改的是“模板默认值”；已有预设保留自己的设置，不会随模板自动变化。需要统一外观时，请在「导出预设」里调整对应预设。
+        在这里编辑模板的背景与 Logo，导出时所有格式（Word / PDF / 长图）统一生效。历史「导出预设」已合并到模板，如需旧外观可按原设置新建一个模板。
       </div>
 
       <!-- 内置模板区 -->
