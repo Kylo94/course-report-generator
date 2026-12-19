@@ -32,6 +32,8 @@ class Class(Base):
     schedule_time: Mapped[str | None] = mapped_column(String(32), nullable=True)
     repo_path: Mapped[str | None] = mapped_column(String(512), nullable=True)
     branch: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    # 归属教师。SQLite 的 ALTER TABLE 不能加 REFERENCES，故此处不写 ForeignKey（见计划 §3.3）
+    teacher_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime, server_default=func.now(), nullable=False

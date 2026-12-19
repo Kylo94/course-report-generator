@@ -7,5 +7,7 @@ from backend.models.batch_report import BatchReport
 from backend.models.course_record import CourseRecord
 from backend.models.klass import Class
 from backend.models.student import Student
+from backend.models.student_class import StudentClass
+from backend.models.teacher import Teacher
 
-__all__ = ["Class", "Student", "CourseRecord", "BatchReport"]
+__all__ = ["Class", "Student", "CourseRecord", "BatchReport", "Teacher", "StudentClass"]

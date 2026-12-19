@@ -38,6 +38,8 @@ class SettingsUpdate(BaseModel):
     image_enabled: bool | None = None
     auto_save_interval_seconds: int | None = Field(default=None, ge=5, le=600)
     default_template_id: str | None = Field(default=None, max_length=100)
+    app_mode: Literal["personal", "campus"] | None = None
+    current_teacher_id: int | None = None
 
     llm_provider: Provider | None = None
     llm_api_key: str | None = Field(default=None, max_length=500)

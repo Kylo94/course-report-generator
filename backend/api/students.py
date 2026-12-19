@@ -9,10 +9,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.db import get_session
 from backend.schemas.student import (
+    EnrollRequest,
+    StudentClassList,
     StudentCreate,
     StudentList,
     StudentRead,
     StudentUpdate,
+    TransferRequest,
 )
 from backend.services import students as student_svc
 from backend.services.students import (
@@ -87,6 +90,58 @@ async def export_students_csv(
         media_type="text/csv; charset=utf-8-sig",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
+
+
+@router.get("/{student_id}/classes", response_model=StudentClassList, summary="学生班级归属（含历史）")
+async def list_student_classes(
+    student_id: int, session: AsyncSession = Depends(get_session)
+) -> StudentClassList:
+    try:
+        items = await student_svc.list_student_classes(session, student_id)
+    except student_svc.StudentNotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    return StudentClassList(items=items)
+
+
+@router.post("/{student_id}/transfer", response_model=StudentRead, summary="转班（null=退课）")
+async def transfer_student(
+    student_id: int,
+    data: TransferRequest,
+    session: AsyncSession = Depends(get_session),
+) -> StudentRead:
+    try:
+        student = await student_svc.transfer_student(session, student_id, data.class_id)
+    except student_svc.StudentNotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except ClassNotFoundError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return StudentRead.model_validate(student)
+
+
+@router.post("/{student_id}/unenroll", response_model=StudentRead, summary="退课/休课")
+async def unenroll_student(
+    student_id: int, session: AsyncSession = Depends(get_session)
+) -> StudentRead:
+    try:
+        student = await student_svc.unenroll_student(session, student_id)
+    except student_svc.StudentNotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    return StudentRead.model_validate(student)
+
+
+@router.post("/{student_id}/enroll", response_model=StudentRead, summary="加入第二班")
+async def enroll_student(
+    student_id: int,
+    data: EnrollRequest,
+    session: AsyncSession = Depends(get_session),
+) -> StudentRead:
+    try:
+        student = await student_svc.enroll_student(session, student_id, data.class_id)
+    except student_svc.StudentNotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except ClassNotFoundError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return StudentRead.model_validate(student)
 
 
 @router.get("/{student_id}", response_model=StudentRead, summary="学生详情")

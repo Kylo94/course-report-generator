@@ -1,11 +1,22 @@
 """API 路由模块。"""
 from fastapi import APIRouter
 
-from backend.api import ai, batch_reports, classes, import_export, projects, reports, settings as settings_api, students
+from backend.api import (
+    ai,
+    batch_reports,
+    classes,
+    import_export,
+    projects,
+    reports,
+    students,
+    teachers,
+)
+from backend.api import settings as settings_api
 from backend.api import templates as templates_api
 
 api_router = APIRouter()
 api_router.include_router(students.router)
+api_router.include_router(teachers.router)
 api_router.include_router(classes.router)
 api_router.include_router(import_export.router)
 api_router.include_router(projects.router)

@@ -149,6 +149,7 @@ const API = {
     list(params = {}) {
       const q = new URLSearchParams();
       if (params.keyword) q.set('keyword', params.keyword);
+      if (params.class_id) q.set('class_id', params.class_id);
       if (params.page) q.set('page', params.page);
       if (params.page_size) q.set('page_size', params.page_size);
       const qs = q.toString();
@@ -159,6 +160,10 @@ const API = {
     update(id, data) { return API.patch(`/api/students/${id}`, data); },
     delete(id) { return API.delete(`/api/students/${id}`); },
     batchCreate(data) { return API.post('/api/students/batch', data); },
+    classes(id) { return API.get(`/api/students/${id}/classes`); },
+    transfer(id, data) { return API.post(`/api/students/${id}/transfer`, data); },
+    unenroll(id) { return API.post(`/api/students/${id}/unenroll`, {}); },
+    enroll(id, data) { return API.post(`/api/students/${id}/enroll`, data); },
     exportCsv(params = {}) {
       const q = new URLSearchParams();
       if (params.keyword) q.set('keyword', params.keyword);
@@ -174,7 +179,10 @@ const API = {
   // 班级 API
   // =====================
   classes: {
-    list() { return API.get('/api/classes'); },
+    list(teacherId) {
+      const qs = teacherId ? `?teacher_id=${teacherId}` : '';
+      return API.get(`/api/classes${qs}`);
+    },
     get(id) { return API.get(`/api/classes/${id}`); },
     create(data) { return API.post('/api/classes', data); },
     update(id, data) { return API.patch(`/api/classes/${id}`, data); },
@@ -184,6 +192,17 @@ const API = {
     repoBranches(path) { return API.get('/api/classes/repo-branches?path=' + encodeURIComponent(path)); },
     workspace(path) { return API.get('/api/classes/workspace?path=' + encodeURIComponent(path)); },
     switchWorkspace(data) { return API.post('/api/classes/workspace/switch', data); },
+  },
+
+  // =====================
+  // 教师 API
+  // =====================
+  teachers: {
+    list() { return API.get('/api/teachers'); },
+    get(id) { return API.get(`/api/teachers/${id}`); },
+    create(data) { return API.post('/api/teachers', data); },
+    update(id, data) { return API.patch(`/api/teachers/${id}`, data); },
+    delete(id) { return API.delete(`/api/teachers/${id}`); },
   },
 
   // =====================

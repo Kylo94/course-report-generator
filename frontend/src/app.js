@@ -10,6 +10,7 @@ const app = Vue.createApp({
       currentView: 'view-dashboard',
       pageTitle: '首页',
       editingRecordId: null,
+      currentTeacherId: null,
     };
   },
 
@@ -19,7 +20,14 @@ const app = Vue.createApp({
     },
   },
 
-  mounted() {
+  async mounted() {
+    // 加载当前教师到全局，供班级过滤等视图使用
+    try {
+      const settings = await API.settings.get();
+      this.currentTeacherId = settings.current_teacher_id || null;
+    } catch (e) {
+      console.warn('加载当前教师失败:', e);
+    }
     Router.start(this);
   },
 });
@@ -37,6 +45,7 @@ app.component('view-dashboard', DashboardView);
 app.component('view-drafts', DraftListView);
 app.component('view-students', StudentsView);
 app.component('view-classes', ClassesView);
+app.component('view-teachers', TeachersView);
 app.component('view-templates', TemplateManagerView);
 app.component('view-batch', BatchReportView);
 app.component('view-settings', SettingsView);
@@ -47,6 +56,7 @@ Router.register('dashboard', 'view-dashboard');
 Router.register('drafts', 'view-drafts');
 Router.register('students', 'view-students');
 Router.register('classes', 'view-classes');
+Router.register('teachers', 'view-teachers');
 Router.register('templates', 'view-templates');
 Router.register('batch', 'view-batch');
 Router.register('settings', 'view-settings');

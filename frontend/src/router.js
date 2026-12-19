@@ -48,6 +48,7 @@ const Router = {
       drafts: '草稿管理',
       students: '学生管理',
       classes: '班级管理',
+      teachers: '教师与班级',
       templates: '模板管理',
       batch: '报告工作台',
       settings: '系统设置',
