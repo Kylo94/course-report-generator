@@ -181,7 +181,9 @@ async def init_db(echo: bool = False) -> None:
     from backend.models import (  # noqa: F401
         batch_report,
         course_record,
+        dimension,
         klass,
+        score_record,
         student,
         student_class,
         teacher,
@@ -201,7 +203,9 @@ async def reset_db() -> None:
     from backend.models import (  # noqa: F401
         batch_report,
         course_record,
+        dimension,
         klass,
+        score_record,
         student,
         student_class,
         teacher,

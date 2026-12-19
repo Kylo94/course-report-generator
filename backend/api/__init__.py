@@ -5,9 +5,12 @@ from backend.api import (
     ai,
     batch_reports,
     classes,
+    dimensions,
+    growth,
     import_export,
     projects,
     reports,
+    scores,
     students,
     teachers,
 )
@@ -15,6 +18,9 @@ from backend.api import settings as settings_api
 from backend.api import templates as templates_api
 
 api_router = APIRouter()
+api_router.include_router(dimensions.router)
+api_router.include_router(growth.router)
+api_router.include_router(scores.router)
 api_router.include_router(students.router)
 api_router.include_router(teachers.router)
 api_router.include_router(classes.router)
