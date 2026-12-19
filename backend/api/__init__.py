@@ -13,6 +13,7 @@ from backend.api import (
     projects,
     reports,
     scores,
+    stage_reports,
     students,
     teachers,
 )
@@ -25,6 +26,7 @@ api_router.include_router(dimensions.router)
 api_router.include_router(export_presets.router)
 api_router.include_router(growth.router)
 api_router.include_router(scores.router)
+api_router.include_router(stage_reports.router)
 api_router.include_router(students.router)
 api_router.include_router(teachers.router)
 api_router.include_router(classes.router)

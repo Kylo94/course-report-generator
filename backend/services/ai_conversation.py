@@ -726,6 +726,49 @@ class AIConversation:
 
     # ------------ 步骤 5：课程代码片段 ------------
 
+    async def generate_stage_evaluation(
+        self,
+        student_name: str,
+        lessons: list[dict],
+        period_label: str = "",
+        trend_summary: str = "",
+    ) -> str:
+        """P5：生成阶段性评价（与单节课评完全不同的 prompt）。
+
+        lessons: [{lesson_name, knowledge_points[], course_date}, ...]
+        trend_summary: 可选五维趋势摘要（来自成长档案）。
+        """
+        lines: list[str] = []
+        for idx, lesson in enumerate(lessons or [], start=1):
+            name = lesson.get("lesson_name") or "未命名课程"
+            kps = lesson.get("knowledge_points") or []
+            if isinstance(kps, str):
+                kps = [kps]
+            kp_text = "、".join(str(k) for k in kps) if isinstance(kps, list) else str(kps)
+            date = lesson.get("course_date") or ""
+            lines.append(f"{idx}. {date} {name}：{kp_text}")
+        lessons_text = "\n".join(lines) if lines else "（暂无课程记录）"
+
+        trend_section = ""
+        if trend_summary:
+            trend_section = f"\n【五维表现趋势（供参考）】\n{trend_summary}\n"
+
+        prompt = f"""你是一位少儿编程老师，正在为一名学生写「阶段性学习回顾」。
+
+与单节课评不同：不要逐课复述，要总结这段时间的整体表现、进步点、亮点、还需加强的地方。
+输入：学生姓名、近 N 节课的课程名与知识点、可选五维趋势。
+输出：150-250 字连贯段落，用第二人称对家长说，语气客观鼓励。
+只输出评价正文，不要标题、不要分点、不要引号。
+
+【学生姓名】{student_name}
+【阶段名称】{period_label or '本阶段'}
+【近期课程与知识点】
+{lessons_text}
+{trend_section}"""
+
+        raw = await self._call(prompt, temperature=0.6)
+        return _strip_think_blocks(raw).strip()
+
     async def step_code_excerpt(
         self,
         knowledge_points: list[str],
