@@ -175,8 +175,10 @@ const CourseLibraryView = {
 
       <!-- 批量导入弹窗 -->
       <el-dialog v-model="importDialog" title="文件夹批量导入" width="520px">
-        <div style="color:#909399;font-size:12px;margin-bottom:10px;">
-          目录结构：课程类型/阶段 › 章 › 节（含 展示.jpg / 过程.jpg 自动识别为默认图）
+        <div style="color:#909399;font-size:12px;margin-bottom:10px;line-height:1.7;">
+          目录结构：<code>根目录 / 阶段 / 章 / 节</code>。节名即课程名；节目录下放 <code>展示.jpg</code> / <code>过程.jpg</code> 会自动识别为默认图。
+          <br />例：<code>课程库/Level 1/第一章 基础/第1课 循环/展示.jpg</code>。
+          <br />注意：批量导入只建课程骨架和默认图，<b>不会从代码文件读取知识点</b>；导入后可用「AI 识别」或手动编辑补充知识点。
         </div>
         <el-form label-width="90px">
           <el-form-item label="目录路径"><el-input v-model="importFolder" placeholder="/abs/path/to/courses"></el-input></el-form-item>

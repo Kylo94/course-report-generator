@@ -124,7 +124,7 @@ const SettingsView = {
       <el-card class="section-card" style="margin-bottom:16px;">
         <template #header>
           <div style="display:flex;align-items:center;gap:6px;">
-            <el-icon size="16"><FolderOpened /></el-icon>
+            <el-icon size="16"><folder-opened /></el-icon>
             <span>默认路径</span>
           </div>
         </template>

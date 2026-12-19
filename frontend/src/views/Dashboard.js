@@ -11,7 +11,7 @@ const DashboardView = {
       <div class="dashboard-stats">
         <el-card class="stat-card" shadow="hover">
           <div class="stat-icon">
-            <el-icon :size="28" color="#409eff"><DocumentCopy /></el-icon>
+            <el-icon :size="28" color="#409eff"><document-copy /></el-icon>
           </div>
           <div class="stat-number">{{ draftCount }}</div>
           <div class="stat-label">草稿数量</div>
@@ -25,7 +25,7 @@ const DashboardView = {
         </el-card>
         <el-card class="stat-card" shadow="hover">
           <div class="stat-icon">
-            <el-icon :size="28" color="#e6a23c"><CircleCheckFilled /></el-icon>
+            <el-icon :size="28" color="#e6a23c"><circle-check-filled /></el-icon>
           </div>
           <div class="stat-number">{{ finalizedCount }}</div>
           <div class="stat-label">已导出报告</div>

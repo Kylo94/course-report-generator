@@ -12,16 +12,24 @@ const TemplateManagerView = {
             <el-icon><Plus /></el-icon> 创建模板
           </el-button>
           <el-button type="success" @click="showUploadDialog">
-            <el-icon><UploadFilled /></el-icon> 上传模板
+            <el-icon><upload-filled /></el-icon> 上传模板
           </el-button>
         </div>
+      </div>
+
+      <el-alert
+        title="模板决定报告的版式和默认外观（字体 / 颜色 / 背景 / Logo / 边距）；导出预设是套在模板之上的外观方案，用于快速切换，不改动报告内容。"
+        type="info" :closable="false" show-icon style="margin-bottom:16px;"
+      />
+      <div style="color:#909399;font-size:12px;margin:-8px 0 16px 4px;">
+        这里修改的是“模板默认值”；已有预设保留自己的设置，不会随模板自动变化。需要统一外观时，请在「导出预设」里调整对应预设。
       </div>
 
       <!-- 内置模板区 -->
       <el-card class="section-card">
         <template #header>
           <div style="display:flex;align-items:center;gap:6px;">
-            <el-icon size="16"><FolderOpened /></el-icon>
+            <el-icon size="16"><folder-opened /></el-icon>
             <span>内置模板</span>
           </div>
         </template>
@@ -55,7 +63,7 @@ const TemplateManagerView = {
           </div>
         </template>
         <div v-if="customTemplates.length === 0" style="text-align:center;padding:30px;color:#909399;">
-          <el-icon :size="24" style="vertical-align:middle;"><FolderAdd /></el-icon>
+          <el-icon :size="24" style="vertical-align:middle;"><folder-add /></el-icon>
           <p style="margin-top:8px;">暂无自定义模板，点击上方"创建模板"开始</p>
         </div>
         <el-table v-else :data="customTemplates" stripe style="width:100%">
@@ -365,7 +373,7 @@ const TemplateManagerView = {
           :on-change="handleUploadChange"
           :on-exceed="handleUploadExceed"
           ref="uploadRef">
-          <el-icon :size="40" style="color:#409eff;"><UploadFilled /></el-icon>
+          <el-icon :size="40" style="color:#409eff;"><upload-filled /></el-icon>
           <div style="margin-top:8px;">将 .zip 模板文件拖拽到这里，或 <em>点击选择</em></div>
           <template #tip>
             <div style="color:#909399;font-size:12px;margin-top:4px;">

@@ -69,7 +69,7 @@ const DraftListView = {
           <p>加载中...</p>
         </div>
         <div v-else-if="items.length === 0" class="empty-state">
-          <el-icon><FolderDelete /></el-icon>
+          <el-icon><folder-delete /></el-icon>
           <p>暂无记录</p>
         </div>
         <template v-else>
