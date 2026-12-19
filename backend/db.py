@@ -154,6 +154,17 @@ async def _migrate_schema() -> None:
                 sa.text("ALTER TABLE batch_reports ADD COLUMN student_showcase_photos TEXT")
             )
 
+        # P3: 课程库默认图 + 每学生作品图/过程图覆盖
+        for _col in (
+            "works_image", "process_image",
+            "student_works_images", "student_process_images",
+        ):
+            if not await conn.run_sync(_has_column, "batch_reports", _col):
+                _log.info("迁移数据库: 添加 batch_reports.%s 列", _col)
+                await conn.execute(
+                    sa.text(f"ALTER TABLE batch_reports ADD COLUMN {_col} TEXT")
+                )
+
         # ===== v2 改造（P0）: 教师 / 多班级 =====
         if not await conn.run_sync(_has_column, "classes", "teacher_id"):
             _log.info("迁移数据库: 添加 classes.teacher_id 列")

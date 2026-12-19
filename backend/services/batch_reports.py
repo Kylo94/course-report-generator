@@ -211,6 +211,11 @@ def to_read_dict(record: BatchReport) -> dict[str, Any]:
         "ai_meta": _load_json(record.ai_meta, {}),
         # PR3: 每学生展示图 dict（sid → url）
         "student_showcase_photos": _load_json(record.student_showcase_photos, {}) or {},
+        # P3: 默认图 + 每学生覆盖图
+        "works_image": record.works_image,
+        "process_image": record.process_image,
+        "student_works_images": _load_json(record.student_works_images, {}) or {},
+        "student_process_images": _load_json(record.student_process_images, {}) or {},
         "status": record.status,
         "created_at": record.created_at,
         "updated_at": record.updated_at,

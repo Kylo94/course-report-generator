@@ -940,6 +940,32 @@ async def batch_generate_reports(
     )
     course_date = body.course_date or date.today().isoformat()
 
+    # 3.8 P3: 课程库来源兜底——若用户未手填知识点且选了课程库节，
+    #     用该节的知识点与默认图作为基础；用户手填优先。
+    lesson_works_image = None
+    lesson_process_image = None
+    if body.course_lesson_id:
+        try:
+            from backend.models import CourseLesson as _Lesson
+            import json as _json
+
+            lesson = await session.get(_Lesson, body.course_lesson_id)
+            if lesson is not None:
+                try:
+                    lesson_kps = _json.loads(lesson.knowledge_points or "[]")
+                except (ValueError, TypeError):
+                    lesson_kps = []
+                user_kps = (body.existing_content or {}).get("knowledge_points")
+                if not user_kps and lesson_kps:
+                    ec = dict(body.existing_content or {})
+                    ec["knowledge_points"] = lesson_kps
+                    body.existing_content = ec
+                lesson_works_image = lesson.default_showcase_image
+                lesson_process_image = lesson.default_process_image
+                log.info("课程库来源: lesson=%s kps=%s", lesson.id, len(lesson_kps))
+        except Exception as e:  # noqa: BLE001
+            log.warning("课程库兜底读取失败（不影响生成）: %s", e)
+
     # 4. 生成共享内容（Steps 1-3）
     report_progress("shared", "正在生成课程内容（知识点 / 概述 / 作业）…", 22)
     check_cancelled()
@@ -1119,6 +1145,9 @@ async def batch_generate_reports(
             "teacher_observation": body.teacher_observation or "",
             "observations": json.dumps(body.observations or {}, ensure_ascii=False),
             "ai_meta": json.dumps(ai_meta_payload, ensure_ascii=False) if ai_meta_payload else None,
+            # P3: 默认图（用户手填 > 课程库默认）
+            "works_image": body.works_image or lesson_works_image,
+            "process_image": body.process_image or lesson_process_image,
             "status": "draft",
         }
         batch = await batch_svc.create_batch_report(session, batch_data)
@@ -1719,18 +1748,24 @@ async def upload_showcase(
     batch_id: int,
     student_id: int,
     file: UploadFile = ...,
+    kind: str = "works",
     session: AsyncSession = Depends(get_session),
 ) -> dict:
-    """上传某学生在某批量报告中的展示图。
+    """上传某学生在某批量报告中的图片。
 
-    - 接受 jpg/png/webp，最大 10MB
-    - 保存到 data/showcase/
-    - 不写库；调用方需再用 POST /api/batch-reports/{id}/showcase 把路径写入 batch
+    - kind=works（作品图①，默认）：保存到 data/showcase/，URL /api/assets/showcase/
+    - kind=process（过程图②）：保存到 data/assets/process/，URL /api/assets/process/
+    - 接受 jpg/png/webp，最大 10MB；不写库，调用方再用 /showcase 接口写入
     """
     settings = get_settings()
-    screenshot_dir = Path(settings.report.screenshot_dir)
-    showcase_dir = screenshot_dir.parent / "showcase"
-    showcase_dir.mkdir(parents=True, exist_ok=True)
+    if kind == "process":
+        save_dir = Path(settings.report.asset_dir) / "process"
+        url_prefix = "/api/assets/process/"
+    else:
+        screenshot_dir = Path(settings.report.screenshot_dir)
+        save_dir = screenshot_dir.parent / "showcase"
+        url_prefix = "/api/assets/showcase/"
+    save_dir.mkdir(parents=True, exist_ok=True)
 
     # 校验扩展名
     ext = Path(file.filename or "").suffix.lower()
@@ -1748,15 +1783,16 @@ async def upload_showcase(
             detail=f"图片过大: {len(content)} bytes（最大 {_MAX_SHOWCASE_BYTES // 1024 // 1024}MB）",
         )
 
-    fname = f"batch{batch_id}_stu{student_id}_{uuid.uuid4().hex[:8]}{ext}"
-    out = showcase_dir / fname
+    fname = f"batch{batch_id}_stu{student_id}_{kind}_{uuid.uuid4().hex[:8]}{ext}"
+    out = save_dir / fname
     out.write_bytes(content)
-    log.info("展示图已保存: %s (%d bytes)", out, len(content))
+    log.info("图片已保存: %s (%d bytes)", out, len(content))
 
     return {
-        "path": f"/api/assets/showcase/{fname}",
+        "path": f"{url_prefix}{fname}",
         "filename": fname,
         "size": len(content),
+        "kind": kind,
     }
 
 
@@ -1775,6 +1811,7 @@ async def set_student_showcase(
 
     student_id = body.get("student_id")
     path = body.get("path")
+    kind = body.get("kind", "works")
     if student_id is None or not path:
         raise HTTPException(status_code=400, detail="student_id 和 path 必填")
 
@@ -1783,22 +1820,27 @@ async def set_student_showcase(
     except batch_svc.BatchReportNotFoundError as e:
         raise HTTPException(status_code=404, detail=str(e))
 
-    # 读旧值
+    # P3: 按 kind 写对应字段（works 沿用 PR3 的 student_showcase_photos）
     import json as _json
+    if kind == "process":
+        field_name = "student_process_images"
+    else:
+        field_name = "student_showcase_photos"
     photos: dict[str, str] = {}
-    if batch.student_showcase_photos:
+    raw = getattr(batch, field_name, None)
+    if raw:
         try:
-            photos = _json.loads(batch.student_showcase_photos)
+            photos = _json.loads(raw)
         except (_json.JSONDecodeError, TypeError):
             photos = {}
 
     sid_str = str(student_id)
     old_path = photos.get(sid_str)
     photos[sid_str] = path
-    batch.student_showcase_photos = _json.dumps(photos, ensure_ascii=False)
+    setattr(batch, field_name, _json.dumps(photos, ensure_ascii=False))
     batch.updated_at = datetime.now(timezone.utc)
     await session.commit()
-    log.info("批量报告 %d 学生 %d 展示图已更新: %s", batch_id, student_id, path)
+    log.info("批量报告 %d 学生 %d %s 图已更新: %s", batch_id, student_id, kind, path)
 
     # 清理旧文件（如果旧路径在 showcase/ 目录内）
     if old_path and old_path != path and old_path.startswith("/api/assets/showcase/"):
@@ -1824,9 +1866,10 @@ async def set_student_showcase(
 async def delete_student_showcase(
     batch_id: int,
     student_id: int,
+    kind: str = "works",
     session: AsyncSession = Depends(get_session),
 ) -> dict:
-    """从批量报告中删除某学生的展示图（同时删除磁盘文件）。"""
+    """从批量报告中删除某学生的图片（同时删除磁盘文件）。"""
     from backend.services import batch_reports as batch_svc
     import json as _json
 
@@ -1835,18 +1878,20 @@ async def delete_student_showcase(
     except batch_svc.BatchReportNotFoundError as e:
         raise HTTPException(status_code=404, detail=str(e))
 
-    if not batch.student_showcase_photos:
+    field_name = "student_process_images" if kind == "process" else "student_showcase_photos"
+    raw = getattr(batch, field_name, None)
+    if not raw:
         return {"batch_id": batch_id, "student_id": student_id, "removed": False}
 
     photos: dict[str, str] = {}
     try:
-        photos = _json.loads(batch.student_showcase_photos)
+        photos = _json.loads(raw)
     except (_json.JSONDecodeError, TypeError):
         photos = {}
 
     sid_str = str(student_id)
     old_path = photos.pop(sid_str, None)
-    batch.student_showcase_photos = _json.dumps(photos, ensure_ascii=False) if photos else None
+    setattr(batch, field_name, _json.dumps(photos, ensure_ascii=False) if photos else None)
     batch.updated_at = datetime.now(timezone.utc)
     await session.commit()
 

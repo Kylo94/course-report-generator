@@ -48,7 +48,7 @@ async def list_students(
     base_level: str | None = Query(None, description="按基础水平过滤"),
     keyword: str | None = Query(None, description="按姓名模糊搜索"),
     page: int = Query(1, ge=1, description="页码"),
-    page_size: int = Query(50, ge=1, le=200, description="每页数量"),
+    page_size: int = Query(50, ge=1, le=1000, description="每页数量（P3：支持 200+ 学生班级一次性拉取）"),
     session: AsyncSession = Depends(get_session),
 ) -> StudentList:
     items, total = await student_svc.list_students(

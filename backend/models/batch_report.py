@@ -85,6 +85,16 @@ class BatchReport(Base):
         Text, nullable=True, default=None
     )
 
+    # P3: 课程库默认图（batch 级）+ 每学生覆盖图（作品图①/过程图②）
+    works_image: Mapped[str | None] = mapped_column(Text, nullable=True, default=None)
+    process_image: Mapped[str | None] = mapped_column(Text, nullable=True, default=None)
+    student_works_images: Mapped[str | None] = mapped_column(
+        Text, nullable=True, default=None
+    )  # JSON dict: sid → url
+    student_process_images: Mapped[str | None] = mapped_column(
+        Text, nullable=True, default=None
+    )  # JSON dict: sid → url
+
     # 状态
     status: Mapped[str] = mapped_column(
         String(16), nullable=False, default="draft", index=True

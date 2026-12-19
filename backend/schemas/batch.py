@@ -35,6 +35,10 @@ class BatchGenerateRequest(BaseModel):
     homework_type: str = "auto"
     # 课程阶段手动覆盖（auto/beginner/basic/advanced/comprehensive），留空则自动推断
     course_stage: str = "auto"
+    # P3: 课程库来源（传了则用 lesson 的知识点与默认图作为兜底）
+    course_lesson_id: int | None = None
+    works_image: str | None = None   # 作品图①（覆盖默认）
+    process_image: str | None = None  # 过程图②（覆盖默认）
 
 
 class BatchStudentResult(BaseModel):
@@ -83,6 +87,11 @@ class BatchReportRead(BaseModel):
     ai_meta: dict = Field(default_factory=dict)
     # PR3: 每学生展示图
     student_showcase_photos: dict = Field(default_factory=dict)
+    # P3: 课程库默认图 + 每学生覆盖图
+    works_image: str | None = None
+    process_image: str | None = None
+    student_works_images: dict = Field(default_factory=dict)
+    student_process_images: dict = Field(default_factory=dict)
     status: str = "draft"
     created_at: datetime | None = None
     updated_at: datetime | None = None
