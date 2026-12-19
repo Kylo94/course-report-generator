@@ -52,6 +52,7 @@ const Router = {
       teachers: '教师与班级',
       courses: '课程库',
       templates: '模板管理',
+      presets: '导出预设',
       batch: '报告工作台',
       settings: '系统设置',
     };

@@ -49,6 +49,7 @@ app.component('view-classes', ClassesView);
 app.component('view-teachers', TeachersView);
 app.component('view-courses', CourseLibraryView);
 app.component('view-templates', TemplateManagerView);
+app.component('view-presets', PresetsView);
 app.component('score-panel', ScorePanel);
 app.component('view-batch', BatchReportView);
 app.component('view-settings', SettingsView);
@@ -63,6 +64,7 @@ Router.register('classes', 'view-classes');
 Router.register('teachers', 'view-teachers');
 Router.register('courses', 'view-courses');
 Router.register('templates', 'view-templates');
+Router.register('presets', 'view-presets');
 Router.register('batch', 'view-batch');
 Router.register('settings', 'view-settings');
 

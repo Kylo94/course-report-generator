@@ -87,6 +87,9 @@ def _build_batch_record(
     vocabulary_override: dict | None = None,
     # PR3: 学生展示图覆盖（不传则从 batch.student_showcase_photos 按 student_id 取）
     showcase_photo: str | None = None,
+    # P4: 导出预设的 Logo 配置覆盖 + 上课日期覆盖
+    logo_config_override: dict | None = None,
+    course_date_override: str | None = None,
 ):
     """从 BatchReport + 学生评价构造 SimpleNamespace 伪 record（与 renderer 兼容）。
 
@@ -102,18 +105,29 @@ def _build_batch_record(
         if isinstance(photos, dict):
             showcase_photo = photos.get(str(student_id))
 
+    # P4: 作品图① / 过程图② —— 每学生覆盖优先，batch 默认图兜底
+    from backend.services.export_guard import resolve_student_images
+
+    works_image, process_image = resolve_student_images(
+        batch, student_id, showcase_photo=showcase_photo
+    )
+
     record = SimpleNamespace(
         id=batch.id,
         student_id=student_id,
         evaluation=evaluation_text,
         course_topic=batch.course_topic,
-        course_date=batch.course_date,
+        course_date=course_date_override or batch.course_date,
         ability_improvement=ability_improvement_override if ability_improvement_override is not None else (batch.ability_improvement or ""),
         knowledge_points=_json.dumps(knowledge_points_override, ensure_ascii=False) if knowledge_points_override is not None else (batch.knowledge_points or "[]"),
         content_items=_json.dumps(content_items_override, ensure_ascii=False) if content_items_override is not None else (batch.content_items or "[]"),
         vocabulary=_json.dumps(vocabulary_override, ensure_ascii=False) if vocabulary_override is not None else (batch.vocabulary or "{}"),
         homework=_json.dumps(homework_override, ensure_ascii=False) if homework_override is not None else (batch.homework or "{}"),
-        logo_config=batch.logo_config or "{}",
+        logo_config=(
+            _json.dumps(logo_config_override, ensure_ascii=False)
+            if logo_config_override is not None
+            else (batch.logo_config or "{}")
+        ),
         teacher_observation=batch.teacher_observation or "",
         observations=batch.observations or "{}",
         project_folder=batch.project_folder or "",
@@ -126,6 +140,9 @@ def _build_batch_record(
         _homework_screenshots=homework_screenshots or [],
         # PR3: 学生展示图（每学生独有）
         _showcase_photo=showcase_photo,
+        # P4: 作品图① / 过程图②（report_v2 三页模板使用）
+        works_image=works_image,
+        process_image=process_image,
     )
     return record
 
@@ -367,6 +384,13 @@ async def update_batch_report(
         update_dict["observations"] = _to_json(data.observations)
     if data.template_id is not None:
         update_dict["template_id"] = data.template_id
+    # P3/P4: 图片字段允许显式传 null 清除（用 model_fields_set 区分「未传」与「传 null」）
+    for field in ("works_image", "process_image"):
+        if field in data.model_fields_set:
+            update_dict[field] = getattr(data, field)
+    for field in ("student_works_images", "student_process_images"):
+        if field in data.model_fields_set:
+            update_dict[field] = _to_json(getattr(data, field))
     if data.run_screenshots is not None:
         update_dict["run_screenshots"] = _to_json(data.run_screenshots)
     if data.code_screenshots is not None:
@@ -524,6 +548,23 @@ async def preview_batch_report(
     content_items_override = body.get("content_items")
     vocabulary_override = body.get("vocabulary")
 
+    # P4: 预览时应用导出预设（背景 / Logo）
+    from backend.services import export_presets as preset_svc
+
+    preset = None
+    preset_id = body.get("preset_id")
+    if preset_id:
+        try:
+            preset = await preset_svc.get_preset(session, int(preset_id))
+        except (preset_svc.ExportPresetNotFoundError, ValueError) as e:
+            raise HTTPException(status_code=404, detail=str(e)) from e
+    elif isinstance(body.get("preset"), dict):
+        preset = body["preset"]
+    preset_logo_cfg = preset_svc.preset_logo_config(preset) if preset else None
+    effective_config = preset_svc.apply_preset_to_template_config(
+        get_template_config(template_id), preset
+    )
+
     # ===== DEBUG: 追踪 homework 值 =====
     log.info("预览 DEBUG: batch.homework 类型=%s", type(batch.homework).__name__)
     log.info("预览 DEBUG: batch.homework 原始值(前200)=%s", str(batch.homework)[:200] if batch.homework else "None")
@@ -547,10 +588,12 @@ async def preview_batch_report(
         ability_improvement_override=ability_improvement_override,
         content_items_override=content_items_override,
         vocabulary_override=vocabulary_override,
+        logo_config_override=preset_logo_cfg,
+        course_date_override=body.get("course_date"),
     )
 
     try:
-        renderer = ReportRenderer(template_id)
+        renderer = ReportRenderer(template_id, config_override=effective_config)
     except TemplateNotFoundError as e:
         raise HTTPException(status_code=400, detail=str(e))
 
@@ -913,17 +956,26 @@ async def _do_export_one(
     student_id: int,
     body: dict,
     fmt: str,
+    *,
+    formats: list[str] | None = None,
 ) -> dict:
-    """单个学生在某个批量报告中导出（PDF/Word/两者）的内部 helper。
+    """单个学生在某个批量报告中导出（PDF/Word/长图，可多选）的内部 helper。
 
+    formats 优先于 fmt；fmt 兼容旧调用（pdf/word/both）。
     返回 dict：
       - 成功：{success: True, name, student_id, batch_id, pdf_path?, docx_path?,
               custom_path?, jpg_path?, template_id, filename, http_status: 200}
       - 失败：{success: False, error: str, http_status: int}
     """
-    fmt = (fmt or "pdf").lower()
-    if fmt not in ("pdf", "word", "both"):
-        return {"success": False, "error": f"不支持的 format: {fmt}", "http_status": 400}
+    if formats is None:
+        formats = ["pdf", "word"] if (fmt or "").lower() == "both" else [(fmt or "pdf").lower()]
+    formats = [str(f).lower() for f in formats]
+    if not formats or any(f not in ("pdf", "word", "long") for f in formats):
+        return {"success": False, "error": f"不支持的导出格式: {formats}", "http_status": 400}
+    want_pdf = "pdf" in formats
+    want_word = "word" in formats
+    want_long = "long" in formats
+    need_pdf_file = want_pdf or want_long
 
     # 1) 取 batch
     try:
@@ -934,6 +986,30 @@ async def _do_export_one(
     template_id = body.get("template_id") or batch.template_id or "classic"
     layout_config = body.get("layout_config")
     output_dir = body.get("output_dir")
+
+    # P4: 解析导出预设（背景 / Logo 对三种格式通用）
+    from backend.services import export_presets as preset_svc
+
+    preset = None
+    preset_id = body.get("preset_id")
+    if preset_id:
+        try:
+            preset = await preset_svc.get_preset(session, int(preset_id))
+        except (preset_svc.ExportPresetNotFoundError, ValueError) as e:
+            return {"success": False, "error": str(e), "http_status": 404}
+    elif isinstance(body.get("preset"), dict):
+        preset = body["preset"]
+
+    preset_logo_cfg = preset_svc.preset_logo_config(preset) if preset else None
+    course_date_override = body.get("course_date")
+
+    try:
+        base_tpl_config = get_template_config(template_id)
+    except (TemplateNotFoundError, FileNotFoundError) as e:
+        return {"success": False, "error": str(e), "http_status": 400}
+    effective_config = preset_svc.apply_preset_to_template_config(
+        base_tpl_config, preset
+    )
 
     # 2) 取学生
     from backend.models import Student as StudentModel
@@ -975,11 +1051,13 @@ async def _do_export_one(
         ability_improvement_override=ability_improvement_override,
         content_items_override=content_items_override,
         vocabulary_override=vocabulary_override,
+        logo_config_override=preset_logo_cfg,
+        course_date_override=course_date_override,
     )
 
-    # 6) 渲染 HTML（PDF/Word 都基于同一 HTML）
+    # 6) 渲染 HTML（PDF/Word/长图 都基于同一 HTML）
     try:
-        renderer = ReportRenderer(template_id)
+        renderer = ReportRenderer(template_id, config_override=effective_config)
     except TemplateNotFoundError as e:
         return {"success": False, "error": str(e), "http_status": 400}
 
@@ -996,9 +1074,8 @@ async def _do_export_one(
     # 7) PDF 路径
     pdf_path = None
     pdf_filename = None
-    if fmt in ("pdf", "both"):
-        tpl_config = get_template_config(template_id)
-        merged = merge_layout_with_theme(tpl_config, layout_config)
+    if need_pdf_file:
+        merged = merge_layout_with_theme(effective_config, layout_config)
         pdf_margin = {
             "top": f"{merged['page_margin_top']}mm",
             "right": f"{merged['page_margin_right']}mm",
@@ -1021,15 +1098,10 @@ async def _do_export_one(
     # 8) Word 路径
     docx_bytes = None
     docx_filename = None
-    if fmt in ("word", "both"):
-        template_config = None
-        try:
-            template_config = get_template_config(template_id)
-        except (TemplateNotFoundError, FileNotFoundError):
-            pass
+    if want_word:
         from backend.services.docx_generator import DocxGenerationError, generate as generate_docx
         try:
-            docx_bytes = generate_docx(record, student_name, template_config, layout_config)
+            docx_bytes = generate_docx(record, student_name, effective_config, layout_config)
         except DocxGenerationError as e:
             return {"success": False, "error": f"Word 生成失败: {e}", "http_status": 500}
         from datetime import datetime, timezone
@@ -1072,7 +1144,7 @@ async def _do_export_one(
                 pdf_gen = PDFGenerator()
                 await pdf_gen.generate(html, str(pdf_out), margin=pdf_margin)
                 custom_path = str(pdf_out)
-                if settings.image.enabled:
+                if settings.image.enabled or want_long:
                     jpg_path = pdf_to_long_image(
                         str(pdf_out),
                         output_path=str(img_out),
@@ -1090,7 +1162,7 @@ async def _do_export_one(
             log.warning("批量报告自定义路径写入失败: %s", e)
 
     # 10) PDF → JPG（默认路径下的）
-    if not jpg_path and pdf_path and settings.image.enabled and fmt in ("pdf", "both"):
+    if not jpg_path and pdf_path and (settings.image.enabled or want_long) and need_pdf_file:
         try:
             jpg_path = pdf_to_long_image(
                 str(pdf_path),
@@ -1221,4 +1293,194 @@ async def export_batch_multi(
         "results": results,
         "errors": errors,
         "format": fmt,
+    }
+
+
+# =========================
+# P4: 导出前审查 + 多选格式导出
+# =========================
+
+def _normalize_course_date(value: str | None) -> str | None:
+    """校验并规范化上课日期为 YYYY-MM-DD；非法返回 None。"""
+    if not value or not isinstance(value, str):
+        return None
+    value = value.strip()
+    from datetime import datetime as _dt
+
+    for fmt in ("%Y-%m-%d", "%Y/%m/%d", "%Y年%m月%d日", "%Y.%m.%d"):
+        try:
+            return _dt.strptime(value, fmt).strftime("%Y-%m-%d")
+        except ValueError:
+            continue
+    return None
+
+
+def _selected_student_ids(batch, body: dict) -> list[int]:
+    """解析待导出学生 ID；未指定时取评价中的全部学生。"""
+    ids = body.get("student_ids")
+    if not isinstance(ids, list) or not ids:
+        evaluations = _load_json(batch.evaluations, {}) or {}
+        ids = [int(k) for k in evaluations if str(k).isdigit()]
+    out: list[int] = []
+    for value in ids:
+        try:
+            sid = int(value)
+        except (TypeError, ValueError):
+            continue
+        if sid not in out:
+            out.append(sid)
+    return out
+
+
+@router.post(
+    "/api/batch-reports/{batch_id}/export-check",
+    response_model=dict,
+    summary="导出前审查（作品图①/过程图② + 日期登记）",
+)
+async def check_batch_export(
+    batch_id: int,
+    body: dict = Body(default={}),
+    session: AsyncSession = Depends(get_session),
+) -> dict:
+    """只读审查：不写库、不生成文件。"""
+    from backend.services import export_guard
+
+    try:
+        batch = await batch_svc.get_batch_report(session, batch_id)
+    except BatchReportNotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+
+    student_ids = _selected_student_ids(batch, body)
+    raw_date = body.get("course_date")
+    course_date = _normalize_course_date(raw_date)
+    if raw_date and course_date is None:
+        return {
+            "ok": False,
+            "issues": [{
+                "student_id": None, "student_name": "",
+                "code": "invalid_date",
+                "message": f"上课日期格式不正确: {raw_date}（应为 YYYY-MM-DD）",
+            }],
+            "checked_students": student_ids,
+        }
+
+    result = export_guard.check_export(
+        batch, student_ids, course_date=course_date or batch.course_date
+    )
+    return result.to_dict()
+
+
+@router.post(
+    "/api/batch-reports/{batch_id}/export-selected",
+    response_model=dict,
+    summary="P4 导出选中学生（Word/PDF/长图多选）",
+)
+async def export_selected(
+    batch_id: int,
+    body: dict = Body(...),
+    session: AsyncSession = Depends(get_session),
+) -> dict:
+    """导出前先审查；审查通过后按所选格式逐个学生导出。
+
+    Body:
+      - student_ids: list[int]（不传则取全部）
+      - formats: list[str] ⊆ {word, pdf, long}（不传则取系统设置）
+      - course_date: str  上课日期（导出时登记，写回 batch）
+      - preset_id: int | None  导出预设
+      - template_id / output_dir / layout_config / screenshot_paths ... 同旧接口
+    """
+    from backend.services import export_guard
+
+    try:
+        batch = await batch_svc.get_batch_report(session, batch_id)
+    except BatchReportNotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+
+    student_ids = _selected_student_ids(batch, body)
+    if not student_ids:
+        raise HTTPException(status_code=400, detail="没有可导出的学生")
+
+    # 格式：至少一种，禁止零勾选
+    formats = body.get("formats")
+    if formats is None:
+        formats = list(settings.report.export_formats or ["pdf", "word"])
+    if not isinstance(formats, list) or not formats:
+        raise HTTPException(status_code=400, detail="至少选择一种导出格式")
+    formats = [str(f).lower() for f in formats]
+    invalid = [f for f in formats if f not in ("word", "pdf", "long")]
+    if invalid:
+        raise HTTPException(status_code=400, detail=f"不支持的导出格式: {invalid}")
+
+    # 日期登记：导出时手动填写，写回 batch
+    raw_date = body.get("course_date")
+    course_date = _normalize_course_date(raw_date)
+    if raw_date and course_date is None:
+        raise HTTPException(
+            status_code=400,
+            detail=f"上课日期格式不正确: {raw_date}（应为 YYYY-MM-DD）",
+        )
+    if course_date and course_date != batch.course_date:
+        batch = await batch_svc.update_batch_report(
+            session, batch_id, {"course_date": course_date}
+        )
+
+    # 严格审查：不通过则整体拦截
+    check = export_guard.check_export(
+        batch, student_ids, course_date=course_date or batch.course_date
+    )
+    if not check.ok:
+        return {
+            "success": 0,
+            "failed": len(student_ids),
+            "blocked": True,
+            "issues": [i.to_dict() for i in check.issues],
+            "results": [],
+            "errors": [],
+            "formats": formats,
+        }
+
+    export_body = dict(body)
+    export_body["course_date"] = course_date or batch.course_date
+    results: list[dict] = []
+    errors: list[dict] = []
+
+    for sid in student_ids:
+        try:
+            r = await _do_export_one(
+                session, batch_id, sid, export_body, fmt="pdf", formats=formats
+            )
+            if r.get("success"):
+                results.append({
+                    "batch_id": batch_id,
+                    "student_id": sid,
+                    "name": r.get("name"),
+                    "pdf_path": r.get("pdf_path"),
+                    "docx_path": r.get("docx_path"),
+                    "jpg_path": r.get("jpg_path"),
+                    "custom_path": r.get("custom_path"),
+                    "filename": r.get("filename"),
+                })
+            else:
+                errors.append({
+                    "batch_id": batch_id,
+                    "student_id": sid,
+                    "error": r.get("error", "未知错误"),
+                })
+        except Exception as e:
+            log.exception("P4 导出异常: batch=%s student=%s", batch_id, sid)
+            errors.append({
+                "batch_id": batch_id,
+                "student_id": sid,
+                "error": str(e),
+            })
+
+    return {
+        "success": len(results),
+        "failed": len(errors),
+        "blocked": False,
+        "issues": [],
+        "results": results,
+        "errors": errors,
+        "formats": formats,
+        "course_date": export_body["course_date"],
     }
