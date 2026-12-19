@@ -180,6 +180,7 @@ async def init_db(echo: bool = False) -> None:
     # 确保所有 model 已导入（register tables）
     from backend.models import (  # noqa: F401
         batch_report,
+        course,
         course_record,
         dimension,
         klass,
@@ -202,6 +203,7 @@ async def reset_db() -> None:
     """删除所有表（仅用于测试）。"""
     from backend.models import (  # noqa: F401
         batch_report,
+        course,
         course_record,
         dimension,
         klass,

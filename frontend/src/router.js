@@ -50,6 +50,7 @@ const Router = {
       growth: '成长档案',
       classes: '班级管理',
       teachers: '教师与班级',
+      courses: '课程库',
       templates: '模板管理',
       batch: '报告工作台',
       settings: '系统设置',
