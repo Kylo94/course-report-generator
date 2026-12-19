@@ -277,6 +277,8 @@ const SettingsView = {
         },
         api_key_configured: false,
         api_key_hint: '',
+        api_key_status: {},
+        api_key_hints: {},
       },
       saving: false,
       testing: false,
@@ -340,7 +342,7 @@ const SettingsView = {
     buildPayload() {
       const payload = {};
       for (const [key, value] of Object.entries(this.form)) {
-        if (key !== 'api_key_configured' && key !== 'api_key_hint') {
+        if (!['api_key_configured', 'api_key_hint', 'api_key_status', 'api_key_hints'].includes(key)) {
           payload[key] = value;
         }
       }
@@ -429,6 +431,10 @@ const SettingsView = {
       const preset = this.providerPresets[provider] || {};
       if (preset.model) this.form.llm_default_model = preset.model;
       if (preset.base_url !== undefined) this.form.llm_base_url = preset.base_url;
+      // P6: 各家 Key 独立保存，切换下拉即时显示该厂商的配置状态
+      this.form.llm_api_key = '';
+      this.form.api_key_configured = !!(this.form.api_key_status || {})[provider];
+      this.form.api_key_hint = (this.form.api_key_hints || {})[provider] || '';
     },
 
     resetToDefaults() {

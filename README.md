@@ -1,10 +1,23 @@
-# 📄 课程报告生成工具 v1.6.4
+# 📄 课程报告生成工具 v1.7.0
 
 **Course Report Generator** — 少儿编程教师课后报告自动生成工具。
 
-选择学生本节课的程序文件夹 + 上传运行截图，一键生成 9 项结构化报告内容，导出排版精美的 4 页 A4 PDF，批量支持最多 50 名学生。
+选择学生本节课的程序文件夹 + 上传运行截图，一键生成 9 项结构化报告内容，导出排版精美的 A4 PDF / Word / 长图，批量支持 200+ 名学生。
+
+v1.7 完成七阶段改版：教师与班级归属、学生多班转班、五维评分与成长档案、三级课程库、报告工作台、三页成长报告（作品图①/过程图②）、导出审查与日期登记、可复用导出预设、阶段性课程报告，以及按厂商独立保存的 AI Key。
 
 项目主页：[https://kylo94.github.io/course-report-generator/](https://kylo94.github.io/course-report-generator/)
+
+## v1.7 主要功能
+
+- **教师与班级归属**：个人版 / 校区版切换，班级归属教师，学生支持多班、转班与退课。
+- **五维评分与成长档案**：课堂专注力 / 动手能力 / 知识点掌握 / 调试能力 / 协作表达，0–5 分拖拽打分，学生成长档案一页看曲线与知识点。
+- **三级课程库**：阶段 › 章 › 节，节内维护知识点与两张默认图（展示 / 过程）；支持手动录入、AI 识别、文件夹批量导入与报告自动沉淀。
+- **报告工作台**：内容来源支持课程库 / Git 分析 / 手动目录 / 手填内容；五维评分卡 + 作品图① / 过程图② 双上传。
+- **三页成长报告**：`report_v2` 模板为作品图① + 知识点 / 过程图② + 上课过程与成长 / 评价 + 作业；导出前审查两图并登记上课日期，Word / PDF / 长图可多选。
+- **导出预设**：背景、Logo、位置与微调拖拽保存为可复用方案，三种格式通用。
+- **阶段报告**：按班级汇总每位学生近 10 节课与知识点，生成一页 A4 表格与阶段评价，家长反馈区仅保留三个引导问题，豁免图片审查。
+- **AI Key 隔离**：DeepSeek / MiniMax / 通义 / 智谱 / OpenAI / Claude 各自保存 Key，切换厂商自动使用对应 Key，旧单 Key 数据平滑兼容。
 
 ## 快速体验
 
@@ -76,7 +89,7 @@ ghcr.io/kylo94/course-report-generator:latest
 
 ```bash
 # 拉取指定版本
-docker pull ghcr.io/kylo94/course-report-generator:1.6.4
+docker pull ghcr.io/kylo94/course-report-generator:1.7.0
 
 # 或拉取最新版
 docker pull ghcr.io/kylo94/course-report-generator:latest
@@ -89,7 +102,7 @@ docker pull ghcr.io/kylo94/course-report-generator:latest
 docker compose -f docker-compose.ghcr.yml up -d
 
 # 固定版本
-CRG_IMAGE_TAG=1.6.4 docker compose -f docker-compose.ghcr.yml up -d
+CRG_IMAGE_TAG=1.7.0 docker compose -f docker-compose.ghcr.yml up -d
 
 # 查看日志 / 停止
 docker compose -f docker-compose.ghcr.yml logs -f
@@ -688,7 +701,7 @@ PyInstaller 不支持交叉编译，因此 `.github/workflows/desktop-build.yml`
 
 精简版只有主程序，没有 `browser/` 目录。**接收方本机需安装以下任一浏览器**：Google Chrome、Microsoft Edge 或 Chromium。导出 PDF 时会自动按 Chrome → Edge → Chromium 顺序选用，无需任何配置。若一个都没有，导出时会给出明确提示。
 
-macOS 精简版是 `.tar.gz`，下载后执行 `tar -xzf course-report-generator-macos-*-slim-v1.6.4.tar.gz` 解压得到 `.app`，拖到「应用程序」即可（首次运行同样按下方方式放行）。
+macOS 精简版是 `.tar.gz`，下载后执行 `tar -xzf course-report-generator-macos-*-slim-v1.7.0.tar.gz` 解压得到 `.app`，拖到「应用程序」即可（首次运行同样按下方方式放行）。
 
 #### macOS 首次运行（DMG）
 
@@ -773,6 +786,7 @@ dist/课程报告生成工具/
 ## 版本历史
 
 ```
+v1.7.0 — 七阶段改版完成：教师/班级归属/学生多班转班、五维评分与成长曲线、三级课程库、工作台三入口、三页成长报告 + 作品图①/过程图② + 导出审查/日期登记/格式多选/导出预设、阶段性一页 A4 报告、按厂商独立保存 AI Key
 v1.6.4 — 统一工程目录 / 输出目录 / 数据目录三类约定并集中到配置常量；Compose 模板显式挂载并对齐输入输出路径；移除代码里硬编码的本机绝对路径；Word 导出按背景配置启用整页背景，覆盖 python 等模板
 v1.6.2 — 桌面打包默认切换为 Chromium headless shell（体积从约 376MB 降至 210MB）；新增精简版（约 60MB），不内置浏览器、运行时按 Chrome > Edge > Chromium 复用本机浏览器；tag 打包同时发布标准版与 -slim 精简版
 v1.6.1 — 补齐课程阶段芯片与判断来源、长任务离开页面继续与浏览器通知；阶段判断支持启蒙/基础/进阶/综合应用，评价文案随阶段调整

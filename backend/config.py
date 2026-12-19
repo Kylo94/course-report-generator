@@ -206,7 +206,10 @@ class Settings(BaseSettings):
         """从用户设置重新加载 LLM 配置（设置页面保存后调用）。"""
         apply_user_settings(self, _load_user_settings())
         env_key = _env("LLM", "API_KEY")
-        self.llm.api_key = env_key if env_key is not None else secret_store.load_secret()
+        self.llm.api_key = (
+            env_key if env_key is not None
+            else secret_store.load_secret(self.llm.provider)
+        )
         _apply_env_overrides(self)
 
 
@@ -411,7 +414,7 @@ def get_settings() -> Settings:
     user_data = _migrate_legacy_llm_yaml(cfg_dir, user_data)
     if user_data:
         apply_user_settings(settings, user_data)
-        settings.llm.api_key = secret_store.load_secret()
+        settings.llm.api_key = secret_store.load_secret(settings.llm.provider)
 
     # 环境变量优先级最高，放在最后覆盖。
     _apply_env_overrides(settings)
@@ -528,12 +531,26 @@ def _mask_key(value: str) -> str:
     return "****" + value[-4:] if len(value) > 4 else "****" if value else ""
 
 
+LLM_PROVIDERS = ("deepseek", "minimax", "qwen", "glm", "openai", "claude")
+
+
 def get_user_settings_dict(settings: Settings) -> dict[str, Any]:
-    """返回前端设置页所需的配置（API Key 只给状态与脱敏尾号）。"""
+    """返回前端设置页所需的配置（API Key 只给状态与脱敏尾号）。
+
+    P6：api_key_configured / api_key_hint 反映当前厂商；
+    另给出各厂商的状态与尾号，切换下拉时无需保存即可看到该厂商是否已配置。
+    """
     data = _collect_user_data(settings)
-    effective_key = settings.llm.api_key or secret_store.load_secret()
+    provider = settings.llm.provider
+    effective_key = secret_store.load_secret(provider) or settings.llm.api_key
     data["api_key_configured"] = bool(effective_key)
     data["api_key_hint"] = _mask_key(effective_key)
+    data["api_key_status"] = {
+        p: bool(secret_store.load_secret(p)) for p in LLM_PROVIDERS
+    }
+    data["api_key_hints"] = {
+        p: _mask_key(secret_store.load_secret(p)) for p in LLM_PROVIDERS
+    }
     return data
 
 
@@ -542,18 +559,36 @@ def update_and_save_user_settings(overrides: dict[str, Any]) -> dict[str, Any]:
     settings = get_settings()
     overrides = dict(overrides)
 
-    if "llm_api_key" in overrides:
-        api_key = overrides.pop("llm_api_key")
+    # P6：Key 按厂商隔离保存；同一次请求换厂商时，Key 归属「新厂商」
+    key_map = overrides.pop("llm_api_keys", None)
+    has_api_key = "llm_api_key" in overrides
+    api_key = overrides.pop("llm_api_key", None)  # None=清除，""=保持，其它=保存
+    target_provider = overrides.get("llm_provider") or settings.llm.provider
+
+    if isinstance(key_map, dict):
+        for provider, value in key_map.items():
+            if not isinstance(provider, str) or not provider:
+                continue
+            if value is None:
+                secret_store.clear_secret(provider)
+            elif isinstance(value, str) and value.strip():
+                secret_store.save_secret(value, provider=provider)
+
+    if has_api_key:
         if api_key is None:
-            secret_store.clear_secret()
-            settings.llm.api_key = ""
+            secret_store.clear_secret(target_provider)
         elif isinstance(api_key, str) and api_key.strip():
-            api_key = api_key.strip()
-            secret_store.save_secret(api_key)
-            settings.llm.api_key = api_key
-        # 空字符串表示保持不变
+            secret_store.save_secret(api_key, provider=target_provider)
+    # 未传 llm_api_key 或传空字符串：保持已有 Key 不变
 
     apply_user_settings(settings, overrides)
+    if has_api_key and isinstance(api_key, str) and api_key.strip():
+        settings.llm.api_key = api_key.strip()
+    elif has_api_key and api_key is None:
+        settings.llm.api_key = ""
+    else:
+        # 仅切换厂商 / 批量设 Key 时，以持久化存储为准
+        settings.llm.api_key = secret_store.load_secret(settings.llm.provider)
     stored = _load_user_settings()
     stored.update(_collect_user_data(settings))
     _save_user_settings(stored)
