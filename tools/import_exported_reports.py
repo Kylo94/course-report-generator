@@ -635,7 +635,10 @@ class Importer:
 
     def process(self, report: ReportData) -> None:
         student_id = self._get_or_create_student(report)
-        self._ensure_lesson(report)
+        # 课程库不由本脚本重建：报告主题不等于课程（会混入学生名/其他语言）。
+        # 课程库请用 tools/rebuild_python_courses.py 按 Python 常规课目录重建。
+        if self.args.write_courses:
+            self._ensure_lesson(report)
         batch_id = self._ensure_batch(report, student_id)
         self._ensure_course_record(report, student_id)
         self._ensure_scores(batch_id, student_id)
@@ -666,8 +669,10 @@ def main() -> int:
     parser.add_argument("--class-id", type=int, default=None, help="导入到指定班级 ID；不传则自动创建/复用“报告导入”班级")
     parser.add_argument("--import-class", default="报告导入", help="自动创建的班级名称")
     parser.add_argument("--course-type", default="", help="强制课程类型；不传则按课程名/知识点推断")
-    parser.add_argument("--stage-name", default="报告导入", help="课程库阶段名称")
-    parser.add_argument("--chapter-name", default="报告恢复课程", help="课程库章名称")
+    parser.add_argument("--stage-name", default="报告导入", help="课程库阶段名称（仅 --write-courses 时生效）")
+    parser.add_argument("--chapter-name", default="报告恢复课程", help="课程库章名称（仅 --write-courses 时生效）")
+    parser.add_argument("--write-courses", action="store_true",
+                        help="按报告主题写课程库（默认关闭）。课程库请用 rebuild_python_courses.py 按目录重建，避免混入学生名/其他语言")
     parser.add_argument("--include-single", action="store_true", help="同时导入 report_*.pdf/docx 单份报告（多为测试数据）")
     parser.add_argument("--default-score", type=float, default=None, help="为旧报告补五维占位分（0-5，谨慎使用）")
     parser.add_argument("--limit", type=int, default=0, help="只处理前 N 个文件（0=全部）")

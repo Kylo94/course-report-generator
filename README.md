@@ -783,6 +783,25 @@ dist/课程报告生成工具/
         └── assets/        # Logo
 ```
 
+## 离线数据工具（独立于 Web 服务）
+
+项目提供两个独立脚本，均直接读写 `data/app.db`，无需启动服务：
+
+```bash
+# 1) 按 Python 常规课目录重建课程库（阶段 › 章 › 节）
+#    只导入「导出报告里上过、且目录里存在」的 Python 课程；知识点从报告聚合
+#    路径默认是 ~/Documents/Workspace/WaliCode/python课程/常规课
+.venv/bin/python tools/rebuild_python_courses.py --dry-run   # 演练
+.venv/bin/python tools/rebuild_python_courses.py            # 重建（先备份数据库）
+
+# 2) 从已导出报告回填学生 / 上课记录 / 评价（不写课程库，避免混入学生名和其他语言）
+.venv/bin/python tools/import_exported_reports.py --dry-run
+.venv/bin/python tools/import_exported_reports.py
+```
+
+> 课程库只由 `rebuild_python_courses.py` 按目录重建；`import_exported_reports.py` 默认不写课程库。
+> 如需让后者也写课程库，可显式加 `--write-courses`，但不推荐。
+
 ## 版本历史
 
 ```
