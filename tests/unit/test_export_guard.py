@@ -50,6 +50,50 @@ class TestResolveStudentImages:
         assert works == "/api/assets/bg1.png"
         assert process == "/api/assets/bg2.png"
 
+    def test_run_and_code_screenshots_fallback_when_no_defaults(self):
+        """用户上传的运行效果图/代码截图本身就是默认图位，可作为最后兜底。"""
+        batch = _batch(
+            works_image=None,
+            process_image=None,
+            run_screenshots=["/api/assets/screenshots/run.png"],
+            code_screenshots=["/api/assets/screenshots/code.png"],
+        )
+        works, process = resolve_student_images(batch, 7)
+        assert works == "/api/assets/screenshots/run.png"
+        assert process == "/api/assets/screenshots/code.png"
+
+    def test_screenshot_fallback_accepts_json_string_and_dict_items(self):
+        batch = _batch(
+            works_image=None,
+            process_image=None,
+            run_screenshots='[{"url": "/api/assets/screenshots/run2.png"}]',
+            code_screenshots='["/api/assets/screenshots/code2.png"]',
+        )
+        works, process = resolve_student_images(batch, 7)
+        assert works == "/api/assets/screenshots/run2.png"
+        assert process == "/api/assets/screenshots/code2.png"
+
+    def test_explicit_default_beats_screenshot_fallback(self):
+        batch = _batch(
+            run_screenshots=["/api/assets/screenshots/run.png"],
+            code_screenshots=["/api/assets/screenshots/code.png"],
+        )
+        works, process = resolve_student_images(batch, 7)
+        assert works == "/api/assets/bg1.png"
+        assert process == "/api/assets/bg2.png"
+
+    def test_student_override_beats_screenshot_fallback(self):
+        batch = _batch(
+            works_image=None,
+            process_image=None,
+            student_works_images='{"7": "/api/assets/works/override.png"}',
+            run_screenshots=["/api/assets/screenshots/run.png"],
+            code_screenshots=["/api/assets/screenshots/code.png"],
+        )
+        works, process = resolve_student_images(batch, 7)
+        assert works == "/api/assets/works/override.png"
+        assert process == "/api/assets/screenshots/code.png"
+
 
 class TestCheckExport:
     def test_passes_with_defaults_and_date(self):
@@ -65,6 +109,30 @@ class TestCheckExport:
         codes = {i.code for i in result.issues}
         assert codes == {"missing_works_image", "missing_process_image"}
         assert "小明" in result.issues[0].message
+
+    def test_passes_with_screenshot_fallback_and_date(self):
+        """回归：上传了运行效果/代码截图但没设默认图时不应被拦截。"""
+        batch = _batch(
+            works_image=None,
+            process_image=None,
+            run_screenshots=["/api/assets/screenshots/run.png"],
+            code_screenshots=["/api/assets/screenshots/code.png"],
+        )
+        result = check_export(batch, [7])
+        assert result.ok is True
+        assert result.issues == []
+
+    def test_still_blocks_when_no_image_at_all(self):
+        batch = _batch(
+            works_image=None,
+            process_image=None,
+            run_screenshots=[],
+            code_screenshots=[],
+        )
+        result = check_export(batch, [7])
+        assert result.ok is False
+        codes = {i.code for i in result.issues}
+        assert codes == {"missing_works_image", "missing_process_image"}
 
     def test_blocks_missing_date(self):
         result = check_export(_batch(course_date=""), [7])

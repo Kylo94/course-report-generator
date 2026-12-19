@@ -3,6 +3,9 @@
 规则（对应改版文档 7.3 / 5.2）：
 - 单次课程报告导出前，作品图①与过程图②都必须存在；
   每学生手动上传的图优先，课程默认图兜底。
+- 若 batch 未设置作品图① / 过程图②，且课程库也没有默认图，则回退到报告正文的
+  运行效果图（run_screenshots）与代码截图（code_screenshots）——用户上传的这两张
+  截图本身就是默认图位，不应因此被导出审查拦截。
 - 上课日期必须登记（导出时由调用方写回 batch 后传入）。
 - 阶段性报告（P5）不含图片，调用方可传 require_images=False 豁免。
 """
@@ -70,6 +73,28 @@ def _first(*values: Any) -> str | None:
     return None
 
 
+def _first_image(value: Any) -> str | None:
+    """从 JSON 字符串 / list 截图字段中取第一张有效图片 URL。"""
+    if isinstance(value, list):
+        items = value
+    elif isinstance(value, str) and value:
+        try:
+            parsed = json.loads(value)
+        except (json.JSONDecodeError, TypeError):
+            return None
+        items = parsed if isinstance(parsed, list) else []
+    else:
+        return None
+    for item in items:
+        if isinstance(item, str) and item.strip():
+            return item
+        if isinstance(item, dict):
+            url = item.get("url") or item.get("path")
+            if isinstance(url, str) and url.strip():
+                return url
+    return None
+
+
 def resolve_student_images(
     batch: Any,
     student_id: int,
@@ -80,8 +105,12 @@ def resolve_student_images(
 
     优先级：
     - 作品图①：student_works_images[sid] → showcase_photo（PR3 学生展示图）
-      → batch.works_image（课程库默认图）
+      → batch.works_image（课程库默认图）→ run_screenshots[0]（运行效果图）
     - 过程图②：student_process_images[sid] → batch.process_image（课程库默认图）
+      → code_screenshots[0]（代码截图）
+
+    最后一层兜底让「上传了运行效果图 / 代码截图但没单独设默认图」的批次也能通过审查，
+    且渲染端与审查端共用本函数，保证审查通过的图片就是实际导出的图片。
     """
     works_map = _load_map(getattr(batch, "student_works_images", None))
     process_map = _load_map(getattr(batch, "student_process_images", None))
@@ -89,10 +118,12 @@ def resolve_student_images(
         works_map.get(str(student_id)),
         showcase_photo,
         getattr(batch, "works_image", None),
+        _first_image(getattr(batch, "run_screenshots", None)),
     )
     process = _first(
         process_map.get(str(student_id)),
         getattr(batch, "process_image", None),
+        _first_image(getattr(batch, "code_screenshots", None)),
     )
     return works, process
 
