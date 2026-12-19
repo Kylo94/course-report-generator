@@ -1,0 +1,31 @@
+{
+  "id": "report_v2",
+  "name": "三页成长报告",
+  "version": "1.0",
+  "is_builtin": true,
+  "thumbnail": "",
+  "description": "三页 A4：作品图①+知识点 / 过程图②+上课过程+成长 / 评价+作业",
+  "theme": {
+    "primary_color": "#2563EB",
+    "secondary_color": "#EFF6FF",
+    "font_title": "Heiti SC",
+    "font_body": "STSong",
+    "font_size_title": 26,
+    "font_size_body": 11,
+    "page_margin_top": 42,
+    "page_margin_right": 32,
+    "page_margin_bottom": 30,
+    "page_margin_left": 32,
+    "background_color": "#FFFFFF",
+    "background_image": ""
+  },
+  "page_size": "A4",
+  "logo_config": {
+    "enabled": true,
+    "position": "top-right",
+    "size": 40,
+    "show_on_all_pages": true,
+    "margin": 10
+  },
+  "logo_data_uri": ""
+}

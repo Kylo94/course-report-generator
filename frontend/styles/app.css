@@ -1331,3 +1331,86 @@ body {
   align-items: center;
   gap: 4px;
 }
+
+/* ==================== P4 导出预设页 ==================== */
+.preset-item {
+  padding: 10px 12px;
+  margin-bottom: 8px;
+  border: 1px solid #e4e7ed;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: border-color .15s, background-color .15s;
+  position: relative;
+}
+.preset-item:hover {
+  border-color: #409eff;
+  background: #f5f9ff;
+}
+.preset-item.active {
+  border-color: #409eff;
+  background: #ecf5ff;
+  box-shadow: inset 3px 0 0 #409eff;
+}
+.preset-item-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.preset-name {
+  font-weight: 600;
+  font-size: 14px;
+  color: #303133;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.preset-item-meta {
+  margin-top: 4px;
+  font-size: 12px;
+  color: #909399;
+}
+.preset-item-logo {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  max-height: 26px;
+  max-width: 60px;
+  object-fit: contain;
+}
+
+/* ==================== P4 工作台第 4 步 · 导出设置 ==================== */
+.export-settings-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.export-settings-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.export-settings-label {
+  font-size: 13px;
+  color: #606266;
+  font-weight: 600;
+}
+.export-issues {
+  margin: 12px 0;
+  padding: 10px 12px;
+  border: 1px solid #fbc4c4;
+  background: #fef0f0;
+  border-radius: 6px;
+}
+.export-issues-title {
+  color: #c45656;
+  font-weight: 600;
+  font-size: 13px;
+  margin-bottom: 6px;
+}
+.export-issue-row {
+  color: #a85151;
+  font-size: 12px;
+  line-height: 1.9;
+}

@@ -98,6 +98,8 @@ class ImageConvertConfig(BaseModel):
 
 class ReportConfig(BaseModel):
     default_template: str = "classic"
+    # P4: 一次导出同时生成的格式（至少一种；word/pdf/long）
+    export_formats: list[str] = Field(default_factory=lambda: ["pdf", "word"])
     # 输出目录（报告产物）
     output_dir: str = DEFAULT_OUTPUT_DIR
     # 数据目录下的子目录（截图 / Logo 资产）
@@ -471,6 +473,12 @@ def apply_user_settings(settings: Settings, user_data: dict[str, Any]) -> None:
         settings.report.default_project_dir = user_data["default_project_dir"]
     if "default_template_id" in user_data:
         settings.report.default_template = user_data["default_template_id"]
+    if "export_formats" in user_data:
+        formats = user_data["export_formats"]
+        if isinstance(formats, list) and formats:
+            settings.report.export_formats = [
+                f for f in formats if f in ("word", "pdf", "long")
+            ] or ["pdf", "word"]
     if "image_dpi" in user_data:
         settings.image.dpi = user_data["image_dpi"]
     if "image_quality" in user_data:
@@ -498,6 +506,7 @@ def _collect_user_data(settings: Settings) -> dict[str, Any]:
         "custom_output_dir": settings.report.custom_output_dir or "",
         "default_project_dir": settings.report.default_project_dir or "",
         "default_template_id": settings.report.default_template or "",
+        "export_formats": list(settings.report.export_formats or ["pdf", "word"]),
         "image_dpi": settings.image.dpi,
         "image_quality": settings.image.quality,
         "image_enabled": settings.image.enabled,

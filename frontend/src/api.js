@@ -338,8 +338,13 @@ const API = {
       if (outputDir) body.output_dir = outputDir;
       return API.post('/api/batch-reports/export-multi', body);
     },
-    preview(id, studentId, templateId = 'classic', screenshotPaths = null, codeScreenshots = null, homeworkScreenshots = null, runScreenshots = null, overrides = null) {
+    // P4: 导出前审查 / 多选格式导出
+    checkExport(id, payload) { return API.post(`/api/batch-reports/${id}/export-check`, payload || {}); },
+    exportSelected(id, payload) { return API.post(`/api/batch-reports/${id}/export-selected`, payload); },
+    preview(id, studentId, templateId = 'classic', screenshotPaths = null, codeScreenshots = null, homeworkScreenshots = null, runScreenshots = null, overrides = null, presetId = null, courseDate = null) {
       const body = { template_id: templateId };
+      if (presetId) body.preset_id = presetId;
+      if (courseDate) body.course_date = courseDate;
       if (screenshotPaths && screenshotPaths.length > 0) body.screenshot_paths = screenshotPaths;
       if (runScreenshots && runScreenshots.length > 0) body.run_screenshots = runScreenshots;
       if (codeScreenshots && codeScreenshots.length > 0) body.code_screenshots = codeScreenshots;
@@ -354,6 +359,19 @@ const API = {
         return r.text();
       });
     },
+  },
+
+  // =====================
+  // P4: 导出预设
+  // =====================
+  exportPresets: {
+    list() { return API.get('/api/export-presets'); },
+    get(id) { return API.get(`/api/export-presets/${id}`); },
+    getDefault() { return API.get('/api/export-presets/default'); },
+    create(data) { return API.post('/api/export-presets', data); },
+    update(id, data) { return API.put(`/api/export-presets/${id}`, data); },
+    delete(id) { return API.delete(`/api/export-presets/${id}`); },
+    uploadLogo(file) { return API.upload('/api/export-presets/upload-logo', file); },
   },
 
   // =====================

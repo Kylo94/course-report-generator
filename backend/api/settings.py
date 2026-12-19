@@ -38,6 +38,7 @@ class SettingsUpdate(BaseModel):
     image_enabled: bool | None = None
     auto_save_interval_seconds: int | None = Field(default=None, ge=5, le=600)
     default_template_id: str | None = Field(default=None, max_length=100)
+    export_formats: list[str] | None = None
     app_mode: Literal["personal", "campus"] | None = None
     current_teacher_id: int | None = None
 
@@ -50,6 +51,20 @@ class SettingsUpdate(BaseModel):
     llm_max_retries: int | None = Field(default=None, ge=0, le=10)
     llm_thinking_enabled: bool | None = None
     llm_temperature: dict[str, float] | None = None
+
+    @field_validator("export_formats")
+    @classmethod
+    def _check_export_formats(cls, value: list[str] | None) -> list[str] | None:
+        if value is None:
+            return None
+        allowed = {"word", "pdf", "long"}
+        unknown = set(value) - allowed
+        if unknown:
+            raise ValueError(f"不支持的导出格式: {', '.join(sorted(unknown))}")
+        if not value:
+            raise ValueError("至少选择一种导出格式")
+        # 去重并保持顺序
+        return list(dict.fromkeys(value))
 
     @field_validator("llm_temperature")
     @classmethod

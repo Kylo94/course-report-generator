@@ -7,6 +7,7 @@ from backend.api import (
     classes,
     course_library,
     dimensions,
+    export_presets,
     growth,
     import_export,
     projects,
@@ -21,6 +22,7 @@ from backend.api import templates as templates_api
 api_router = APIRouter()
 api_router.include_router(course_library.router)
 api_router.include_router(dimensions.router)
+api_router.include_router(export_presets.router)
 api_router.include_router(growth.router)
 api_router.include_router(scores.router)
 api_router.include_router(students.router)

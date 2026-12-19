@@ -105,6 +105,19 @@ const SettingsView = {
             </el-select>
             <span style="margin-left:8px;color:#909399;font-size:12px;">批量生成时默认选中；也可在模板管理页设为默认</span>
           </el-form-item>
+          <el-form-item label="导出格式">
+            <el-checkbox-group v-model="form.export_formats">
+              <el-checkbox label="word">Word</el-checkbox>
+              <el-checkbox label="pdf">PDF</el-checkbox>
+              <el-checkbox label="long">长图</el-checkbox>
+            </el-checkbox-group>
+            <span style="margin-left:8px;color:#909399;font-size:12px;">
+              可多选，一次导出全部勾选格式；至少勾选一种。背景与 Logo 由「导出预设」统一控制。
+            </span>
+          </el-form-item>
+          <el-form-item>
+            <el-button link type="primary" @click="Router.navigate('presets')">管理导出预设 →</el-button>
+          </el-form-item>
         </el-form>
       </el-card>
 
@@ -241,6 +254,7 @@ const SettingsView = {
         default_project_dir: '',
         custom_output_dir: '',
         default_template_id: 'classic',
+        export_formats: ['pdf', 'word'],
         image_dpi: 150,
         image_quality: 95,
         image_enabled: true,
@@ -360,6 +374,10 @@ const SettingsView = {
     },
 
     async saveSettings() {
+      if (!Array.isArray(this.form.export_formats) || this.form.export_formats.length === 0) {
+        this.$message.warning('导出格式至少勾选一种');
+        return false;
+      }
       this.saving = true;
       try {
         const result = await API.settings.save(this.buildPayload());

@@ -113,6 +113,11 @@ class BatchReportUpdate(BaseModel):
     teacher_observation: str | None = None
     observations: dict | None = None
     template_id: str | None = None
+    # P3/P4: 作品图① / 过程图②（默认图 + 每学生覆盖；传 null 可清除默认图）
+    works_image: str | None = None
+    process_image: str | None = None
+    student_works_images: dict[str, str] | None = None
+    student_process_images: dict[str, str] | None = None
     # 截图
     run_screenshots: list[str] | None = None
     code_screenshots: list[str] | None = None

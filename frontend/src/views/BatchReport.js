@@ -578,12 +578,50 @@ const BatchReportView = {
 
           </el-card>
 
-          <!-- 第 4 步：选择学生并导出 -->
+          <!-- 第 4 步：确认并导出（P4：日期登记 / 格式多选 / 预设 / 审查） -->
           <el-card v-if="workflowStep === 4" class="section-card workflow-step-card">
             <template #header>第 4 步 · 确认并导出</template>
             <div class="workflow-hint">
-              导出学生已在第 2 步确定；这里只做确认。生成 PDF + Word 全部成功后会自动回到班级列表。
+              导出前需登记上课日期，并通过作品图① / 过程图②审查；按所选格式一次导出全部学生。
             </div>
+
+            <div class="export-settings-grid">
+              <div class="export-settings-field">
+                <div class="export-settings-label">上课日期 <span style="color:#f56c6c;">*</span></div>
+                <el-date-picker v-model="exportDate" type="date" value-format="YYYY-MM-DD"
+                  placeholder="选择上课日期" style="width:100%;" @change="onExportDateChanged" />
+              </div>
+              <div class="export-settings-field">
+                <div class="export-settings-label">导出格式 <span style="color:#f56c6c;">*</span></div>
+                <el-checkbox-group v-model="exportFormats" style="min-height:32px;display:flex;align-items:center;gap:14px;">
+                  <el-checkbox label="word">Word</el-checkbox>
+                  <el-checkbox label="pdf">PDF</el-checkbox>
+                  <el-checkbox label="long">长图</el-checkbox>
+                </el-checkbox-group>
+              </div>
+              <div class="export-settings-field" style="grid-column:1 / -1;">
+                <div class="export-settings-label">导出预设（背景 / Logo，三种格式通用）</div>
+                <el-select v-model="exportPresetId" clearable placeholder="不使用预设（按模板默认设置）" style="width:100%;">
+                  <el-option v-for="p in exportPresets" :key="p.id"
+                    :label="p.name + (p.is_default ? '（默认）' : '')" :value="p.id" />
+                </el-select>
+                <div style="font-size:12px;color:#909399;margin-top:4px;">
+                  <el-button link type="primary" size="small" @click="Router.navigate('presets')">管理导出预设 →</el-button>
+                </div>
+              </div>
+            </div>
+
+            <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px;">
+              <el-button size="small" :loading="checking" :disabled="!batchId" @click="runExportCheck">🔍 导出前检查</el-button>
+              <el-tag v-if="exportCheckResult && exportCheckResult.ok" type="success" size="small" effect="plain">审查通过</el-tag>
+              <el-tag v-else-if="exportCheckResult" type="danger" size="small" effect="plain">审查未通过</el-tag>
+              <span v-else style="color:#909399;font-size:12px;">审查图片与日期是否齐全</span>
+            </div>
+            <div v-if="exportIssues.length" class="export-issues">
+              <div class="export-issues-title">⚠️ 以下问题会导致导出被拦截，请先补齐：</div>
+              <div v-for="(issue, idx) in exportIssues" :key="idx" class="export-issue-row">• {{ issue.message }}</div>
+            </div>
+
             <div class="export-check-list">
               <div v-for="r in batchResults" :key="r.student_id" class="export-check-row">
                 <span class="export-name">{{ r.student_name }}</span>
@@ -596,10 +634,10 @@ const BatchReportView = {
               </div>
             </div>
             <div class="workflow-export-bar">
-              <span>第 2 步勾选的 {{ batchResults.length }} 名学生中，将导出 <strong style="color:#409eff;">{{ exportableResults.length }}</strong> 份；失败项自动跳过</span>
+              <span>将导出 <strong style="color:#409eff;">{{ exportableResults.length }}</strong> 份（{{ exportFormatLabel }}）；失败项自动跳过</span>
               <el-button type="primary" @click="exportReports"
-                :loading="exporting" :disabled="exportableResults.length === 0 || exporting">
-                📄 导出全部可导出报告
+                :loading="exporting" :disabled="exportableResults.length === 0 || exporting || !exportFormats.length">
+                📄 导出（{{ exportFormatLabel }}）
               </el-button>
             </div>
             <div v-if="exporting || exportProgress > 0" style="margin-top:12px;">
@@ -998,6 +1036,13 @@ const BatchReportView = {
       studentList: [],
       batchResults: [],
       exporting: false,
+      // P4: 导出设置（日期登记 / 格式多选 / 预设 / 审查）
+      exportDate: '',
+      exportFormats: ['pdf', 'word'],
+      exportPresetId: null,
+      exportPresets: [],
+      exportCheckResult: null,
+      checking: false,
       savingAll: false,
       savingAllCount: 0,
       classInfo: '',
@@ -1109,6 +1154,18 @@ const BatchReportView = {
     selectedExportIds() {
       return this.exportableResults.map(r => r.student_id);
     },
+    /** P4: 审查问题列表 */
+    exportIssues() {
+      return this.exportCheckResult && Array.isArray(this.exportCheckResult.issues)
+        ? this.exportCheckResult.issues
+        : [];
+    },
+    /** P4: 已选格式的可读标签 */
+    exportFormatLabel() {
+      const labels = { word: 'Word', pdf: 'PDF', long: '长图' };
+      const parts = (this.exportFormats || []).map(f => labels[f] || f);
+      return parts.length ? parts.join(' + ') : '未选择';
+    },
     gitPrepItems() {
       const analysisDone = !!this.objectivesResult;
       const infoDone = !!this.courseAutoIdentified && !!String(this.config.course_topic || '').trim();
@@ -1184,6 +1241,11 @@ const BatchReportView = {
     workflowStep(step) {
       if (step === 2) this.loadCourseStage();
       if (step === 3 && this.batchId && !this.dimensions.length) this.loadScores();
+      if (step === 4) {
+        if (!this.exportDate) this.exportDate = this.config.course_date || '';
+        this.loadExportPresets();
+        this.runExportCheck();
+      }
     },
     'config.project_folder': 'loadCourseStage',
   },
@@ -2656,6 +2718,60 @@ const BatchReportView = {
       }
     },
 
+    // ===== P4: 导出预设 / 审查 =====
+    async loadExportPresets() {
+      try {
+        const result = await API.exportPresets.list();
+        this.exportPresets = result.items || [];
+        if (this.exportPresetId === null) {
+          const def = this.exportPresets.find(p => p.is_default);
+          if (def) this.exportPresetId = def.id;
+        }
+      } catch (e) {
+        console.warn('加载导出预设失败:', e);
+      }
+    },
+
+    onExportDateChanged() {
+      this.exportCheckResult = null;
+    },
+
+    async runExportCheck() {
+      if (!this.batchId) return;
+      if (!this.exportFormats.length) {
+        this.$message.warning('请先勾选至少一种导出格式');
+        return;
+      }
+      this.checking = true;
+      try {
+        const result = await API.batchReports.checkExport(this.batchId, {
+          student_ids: this.selectedExportIds,
+          course_date: this.exportDate,
+          formats: this.exportFormats,
+        });
+        this.exportCheckResult = result;
+      } catch (e) {
+        this.$message.error('导出前检查失败: ' + e.message);
+      } finally {
+        this.checking = false;
+      }
+    },
+
+    _exportPayload(studentIds) {
+      return {
+        student_ids: studentIds,
+        formats: this.exportFormats,
+        course_date: this.exportDate,
+        preset_id: this.exportPresetId,
+        template_id: this.config.template_id,
+        output_dir: this.config.output_dir,
+        screenshot_paths: this.config.screenshot_paths,
+        run_screenshots: this.config.run_screenshots,
+        code_screenshots: this.config.code_screenshots,
+        homework_screenshots: this.config.homework_screenshots,
+      };
+    },
+
     // ===== 导出报告（PDF + Word） =====
     async exportSingleReport(row) {
       if (!this.batchId) return;
@@ -2721,7 +2837,8 @@ const BatchReportView = {
           this.batchId, row.student_id, this.config.template_id,
           this.config.screenshot_paths, this.config.code_screenshots,
           this.config.homework_screenshots, this.config.run_screenshots,
-          overrides,
+          overrides, this.exportPresetId,
+          this.exportDate || this.config.course_date,
         );
         this.previewHtml = html;
       } catch (e) {
@@ -2738,51 +2855,90 @@ const BatchReportView = {
         this.$message.warning('没有可导出的学生');
         return;
       }
+      if (!this.exportDate) {
+        this.$message.warning('请先登记上课日期');
+        return;
+      }
+      if (!this.exportFormats.length) {
+        this.$message.warning('请至少勾选一种导出格式');
+        return;
+      }
       await this.autoSaveShared();
       this.exporting = true;
       this.exportProgress = 0;
-      this.exportProgressText = '准备导出...';
-      const total = ids.length * 2; // 每人 PDF + Word
+      this.exportProgressText = '导出前审查...';
+
+      // 后端统一审查（防止绕过前端检查）
+      let check = null;
+      try {
+        check = await API.batchReports.checkExport(this.batchId, {
+          student_ids: ids,
+          course_date: this.exportDate,
+          formats: this.exportFormats,
+        });
+      } catch (e) {
+        console.warn('导出前审查请求失败:', e);
+      }
+      if (check && !check.ok) {
+        this.exportCheckResult = check;
+        this.exporting = false;
+        this.$message.error('导出被拦截：请先补齐图片与日期');
+        return;
+      }
+
+      const total = ids.length;
       let done = 0;
+      let okCount = 0;
       let pdfOk = 0;
       let wordOk = 0;
+      let longOk = 0;
       let failed = 0;
-      const bump = () => {
-        done += 1;
-        this.exportProgress = Math.round((done / total) * 100);
-      };
+      let blocked = false;
+
       for (const sid of ids) {
         const r = rows.find(x => x.student_id === sid);
         const name = r ? r.student_name : String(sid);
-        this.exportProgressText = `正在导出 ${name} 的 PDF（${done + 1}/${total}）...`;
+        this.exportProgressText = `正在导出 ${name}（${done + 1}/${total}）...`;
         try {
-          await API.batchReports.exportPdf(this.batchId, sid, this.config.template_id, this.config.output_dir, this.config.screenshot_paths, this.config.code_screenshots, this.config.homework_screenshots, this.config.run_screenshots);
-          pdfOk++;
+          const result = await API.batchReports.exportSelected(
+            this.batchId, this._exportPayload([sid])
+          );
+          if (result.blocked) {
+            blocked = true;
+            this.exportCheckResult = { ok: false, issues: result.issues || [] };
+          } else if (result.success > 0) {
+            okCount++;
+            const out = result.results[0] || {};
+            if (out.pdf_path) pdfOk++;
+            if (out.docx_path) wordOk++;
+            if (out.jpg_path) longOk++;
+          } else {
+            failed++;
+          }
         } catch (e) {
           failed++;
-          console.error('导出 PDF 失败:', name, e);
+          console.error('导出失败:', name, e);
         }
-        bump();
-        this.exportProgressText = `正在导出 ${name} 的 Word（${done + 1}/${total}）...`;
-        try {
-          await API.batchReports.exportWord(this.batchId, sid, this.config.template_id, this.config.output_dir, this.config.screenshot_paths, this.config.code_screenshots, this.config.homework_screenshots, this.config.run_screenshots);
-          wordOk++;
-        } catch (e) {
-          failed++;
-          console.error('导出 Word 失败:', name, e);
-        }
-        bump();
+        done++;
+        this.exportProgress = Math.round((done / total) * 100);
       }
       this.exporting = false;
-      if (failed === 0) {
+      if (blocked) {
+        this.$message.error('导出被拦截：请先补齐图片与日期');
+      } else if (failed === 0) {
         this.exportProgress = 100;
         this.exportProgressText = '导出完成，即将返回班级列表...';
-        this.$message.success(`已完成 ${ids.length} 份报告导出（PDF ${pdfOk} 份 + Word ${wordOk} 份）`);
-        // 全部成功后自动回退到班级列表，留一点时间看到 100% 进度
+        const parts = [];
+        if (this.exportFormats.includes('pdf')) parts.push(`PDF ${pdfOk} 份`);
+        if (this.exportFormats.includes('word')) parts.push(`Word ${wordOk} 份`);
+        if (this.exportFormats.includes('long')) parts.push(`长图 ${longOk} 份`);
+        this.$message.success(`已完成 ${okCount} 份报告导出（${parts.join('、')}）`);
         await new Promise(resolve => setTimeout(resolve, 900));
         this.backToClassList();
       } else {
-        this.$message.warning(`导出完成：PDF ${pdfOk} 份，Word ${wordOk} 份，失败 ${failed} 项；请检查后重试`);
+        this.$message.warning(
+          `导出完成：成功 ${okCount} 份，失败 ${failed} 项；请检查后重试`
+        );
       }
     },
 

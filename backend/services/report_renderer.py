@@ -256,7 +256,11 @@ class ReportRenderer:
     返回完整 HTML 字符串（内联 CSS）。
     """
 
-    def __init__(self, template_id: str = "classic"):
+    def __init__(
+        self,
+        template_id: str = "classic",
+        config_override: dict | None = None,
+    ):
         self.template_id = template_id
         tpl_dir = _find_template_dir(template_id)
         if tpl_dir is None:
@@ -271,8 +275,18 @@ class ReportRenderer:
             base_css = BASE_CSS_PATH.read_text("utf-8")
         self.css_content = f"{base_css}\n\n{self._load_file('style.css')}"
 
-        # 加载配置
+        # 加载配置；P4 导出预设可覆盖背景 / Logo（theme 浅合并）
         self.config = get_template_config(template_id)
+        if config_override:
+            import copy
+
+            merged = copy.deepcopy(self.config)
+            for key, value in config_override.items():
+                if key == "theme" and isinstance(value, dict):
+                    merged["theme"] = {**(merged.get("theme") or {}), **value}
+                else:
+                    merged[key] = value
+            self.config = merged
 
     def _load_file(self, filename: str) -> str:
         path = self.template_dir / filename
@@ -315,8 +329,12 @@ class ReportRenderer:
         # 提前读取 Logo 配置（在 custom_style 中需要 margin 值生成 CSS 变量）
         logo_cfg = _load_json(record.logo_config, {})
         _logo_margin = logo_cfg.get("margin")  # 不依赖 enabled 状态，CSS 变量在无 Logo 时无害
+        _logo_offset_x = logo_cfg.get("offset_x", 0) or 0
+        _logo_offset_y = logo_cfg.get("offset_y", 0) or 0
 
-        custom_style = self._build_custom_style(merged, _logo_margin)
+        custom_style = self._build_custom_style(
+            merged, _logo_margin, _logo_offset_x, _logo_offset_y
+        )
 
         # 反序列化 JSON 字段
         kp = _load_json(record.knowledge_points, [])
@@ -535,6 +553,18 @@ class ReportRenderer:
             else:
                 resolved_showcase_photo = showcase_photo
 
+        # P4: 作品图① / 过程图②（report_v2 三页模板使用；旧模板不受影响）
+        def _resolve_one(url: str | None) -> str | None:
+            if not url or not isinstance(url, str):
+                return None
+            p = _url_to_fs_path(url)
+            if p:
+                return _image_to_data_uri(p) or url
+            return url
+
+        resolved_works = _resolve_one(getattr(record, "works_image", None))
+        resolved_process = _resolve_one(getattr(record, "process_image", None))
+
         # 首页「项目运行效果」统一图片区：学生展示图 + 运行截图 + 其他截图。
         # 展示图不再单独占一个区块，避免破坏首页版式。
         effect_images: list[str] = []
@@ -577,6 +607,9 @@ class ReportRenderer:
             "homework_screenshots": resolved_homework_screenshots,
             # PR3: 学生独有展示图（保留给自定义模板；内置模板已合并进 effect_images）
             "showcase_photo": resolved_showcase_photo,
+            # P4: 作品图① / 过程图②（report_v2 使用）
+            "works_image": resolved_works,
+            "process_image": resolved_process,
             # 首页项目运行效果图片（含展示图），固定网格展示
             "effect_images": effect_images,
             # 每页文字密度档位（"" / density-compact / density-ultra）
@@ -601,10 +634,16 @@ class ReportRenderer:
         return html
 
     @staticmethod
-    def _build_custom_style(merged: dict, logo_margin_mm: int | None = None) -> str:
+    def _build_custom_style(
+        merged: dict,
+        logo_margin_mm: int | None = None,
+        logo_offset_x: int = 0,
+        logo_offset_y: int = 0,
+    ) -> str:
         """从合并后的布局配置生成 CSS 变量覆盖块。
 
         logo_margin_mm: Logo 内边距（mm），控制 Logo 距离页面边缘的距离。
+        logo_offset_x/y: P4 预设的微调拖拽量（mm，向右/向下为正）。
         """
         lines = [":root {"]
         lines.append(f"  --primary: {merged['primary_color']};")
@@ -619,10 +658,12 @@ class ReportRenderer:
         lines.append(f"  --page-margin-bottom: {merged['page_margin_bottom']}mm;")
         lines.append(f"  --page-margin-left: {merged['page_margin_left']}mm;")
         if logo_margin_mm is not None:
-            lines.append(f"  --logo-offset-top: {logo_margin_mm}mm;")
-            lines.append(f"  --logo-offset-right: {logo_margin_mm}mm;")
-            lines.append(f"  --logo-offset-bottom: {logo_margin_mm}mm;")
-            lines.append(f"  --logo-offset-left: {logo_margin_mm}mm;")
+            _ox = int(logo_offset_x or 0)
+            _oy = int(logo_offset_y or 0)
+            lines.append(f"  --logo-offset-top: {logo_margin_mm + _oy}mm;")
+            lines.append(f"  --logo-offset-right: {logo_margin_mm - _ox}mm;")
+            lines.append(f"  --logo-offset-bottom: {logo_margin_mm - _oy}mm;")
+            lines.append(f"  --logo-offset-left: {logo_margin_mm + _ox}mm;")
         lines.append("}")
 
         # 页面尺寸和内边距（A4 固定盒模型，内容不会溢出到下一页）
