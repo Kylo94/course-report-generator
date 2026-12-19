@@ -44,6 +44,8 @@ class SettingsUpdate(BaseModel):
 
     llm_provider: Provider | None = None
     llm_api_key: str | None = Field(default=None, max_length=500)
+    # P6: 批量设置各厂商 Key；null 表示清除该厂商
+    llm_api_keys: dict[str, str | None] | None = None
     llm_base_url: str | None = Field(default=None, max_length=300)
     llm_default_model: str | None = Field(default=None, max_length=100)
     llm_max_tokens: int | None = Field(default=None, ge=1, le=1_000_000)
@@ -51,6 +53,18 @@ class SettingsUpdate(BaseModel):
     llm_max_retries: int | None = Field(default=None, ge=0, le=10)
     llm_thinking_enabled: bool | None = None
     llm_temperature: dict[str, float] | None = None
+
+    @field_validator("llm_api_keys")
+    @classmethod
+    def _check_api_keys(cls, value: dict[str, str | None] | None) -> dict[str, str | None] | None:
+        if value is None:
+            return None
+        unknown = set(value) - {
+            "deepseek", "minimax", "qwen", "glm", "openai", "claude"
+        }
+        if unknown:
+            raise ValueError(f"不支持的厂商: {', '.join(sorted(unknown))}")
+        return value
 
     @field_validator("export_formats")
     @classmethod

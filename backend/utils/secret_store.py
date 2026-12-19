@@ -25,6 +25,31 @@ _KEY_FILE = _DATA_DIR / ".llm_secret.key"
 _ENC_FILE = _DATA_DIR / ".llm_secret.enc"
 
 
+def _key_name(provider: str | None = None) -> str:
+    """P6：按厂商隔离钥匙串条目；不传 provider 表示旧的单 Key。"""
+    return f"llm_api_key:{provider}" if provider else KEY_NAME
+
+
+def _enc_file(provider: str | None = None) -> Path:
+    """P6：按厂商隔离加密文件；路径基于 _ENC_FILE 便于测试 monkeypatch。"""
+    if not provider:
+        return _ENC_FILE
+    return _ENC_FILE.with_name(f".llm_secret_{provider}.enc")
+
+
+def _clear_file_backup(provider: str | None = None) -> None:
+    target = _enc_file(provider)
+    try:
+        target.unlink(missing_ok=True)
+    except OSError:
+        pass
+    if not provider:
+        try:
+            _KEY_FILE.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
 def _keyring_module():
     """返回可用的 keyring 模块；不可用时返回 None。"""
     try:
@@ -62,37 +87,43 @@ def _restrict_permissions(path: Path) -> None:
         pass
 
 
-def _clear_file_backup() -> None:
-    for path in (_ENC_FILE, _KEY_FILE):
-        try:
-            path.unlink(missing_ok=True)
-        except OSError:
-            pass
+def load_secret(provider: str | None = None) -> str:
+    """读取已保存的 API Key；未配置或读取失败时返回空字符串。
 
-
-def load_secret() -> str:
-    """读取已保存的 API Key；未配置或读取失败时返回空字符串。"""
+    P6：优先读厂商专属 Key；厂商专属不存在时回退旧的单 Key，兼容升级前数据。
+    """
     kr = _keyring_module()
     if kr is not None:
         try:
-            value = kr.get_password(SERVICE_NAME, KEY_NAME)
+            value = kr.get_password(SERVICE_NAME, _key_name(provider))
             if value:
                 return value
         except Exception as e:
             log.debug("从系统钥匙串读取 API Key 失败: %s", e)
 
-    if _ENC_FILE.exists():
+    target = _enc_file(provider)
+    if target.exists():
         try:
-            return _fernet().decrypt(_ENC_FILE.read_bytes()).decode("utf-8")
+            return _fernet().decrypt(target.read_bytes()).decode("utf-8")
         except Exception as e:
             log.warning("解密本地 API Key 失败（可能密钥文件已丢失）: %s", e)
+
+    if provider:
+        # 旧版只有一个全局 Key，切厂商后仍应可用，直到用户为该厂商单独设置
+        return load_secret(None)
     return ""
 
 
-def save_secret(value: str, *, use_keyring: bool = True) -> bool:
+def save_secret(
+    value: str,
+    *,
+    use_keyring: bool = True,
+    provider: str | None = None,
+) -> bool:
     """保存 API Key，成功返回 True。
 
     use_keyring=False 用于启动迁移等无界面场景，避免钥匙串授权弹窗。
+    provider 不传时写入旧的单 Key（兼容旧调用）。
     """
     value = value.strip()
     if not value:
@@ -101,37 +132,39 @@ def save_secret(value: str, *, use_keyring: bool = True) -> bool:
     kr = _keyring_module() if use_keyring else None
     if kr is not None:
         try:
-            kr.set_password(SERVICE_NAME, KEY_NAME, value)
-            if kr.get_password(SERVICE_NAME, KEY_NAME) == value:
-                _clear_file_backup()
+            name = _key_name(provider)
+            kr.set_password(SERVICE_NAME, name, value)
+            if kr.get_password(SERVICE_NAME, name) == value:
+                _clear_file_backup(provider)
                 return True
         except Exception as e:
             log.debug("系统钥匙串保存失败，改用加密文件: %s", e)
 
     try:
-        _ENC_FILE.parent.mkdir(parents=True, exist_ok=True)
-        _ENC_FILE.write_bytes(_fernet().encrypt(value.encode("utf-8")))
-        _restrict_permissions(_ENC_FILE)
+        target = _enc_file(provider)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(_fernet().encrypt(value.encode("utf-8")))
+        _restrict_permissions(target)
         return True
     except Exception as e:
         log.exception("加密保存 API Key 失败: %s", e)
         return False
 
 
-def clear_secret() -> None:
-    """清除所有位置保存的 API Key。"""
+def clear_secret(provider: str | None = None) -> None:
+    """清除指定厂商（或旧单 Key）的 API Key。"""
     kr = _keyring_module()
     if kr is not None:
         try:
-            kr.delete_password(SERVICE_NAME, KEY_NAME)
+            kr.delete_password(SERVICE_NAME, _key_name(provider))
         except Exception as e:
             log.debug("从系统钥匙串删除 API Key 失败: %s", e)
-    _clear_file_backup()
+    _clear_file_backup(provider)
 
 
-def secret_hint() -> str:
+def secret_hint(provider: str | None = None) -> str:
     """返回用于界面展示的脱敏尾号，例如 ****1234。"""
-    value = load_secret()
+    value = load_secret(provider)
     if not value:
         return ""
     return "****" + value[-4:] if len(value) > 4 else "****"
