@@ -44,6 +44,7 @@ for (const [name, component] of Object.entries(ElementPlusIconsVue)) {
 app.component('view-dashboard', DashboardView);
 app.component('view-drafts', DraftListView);
 app.component('view-students', StudentsView);
+app.component('view-growth', GrowthView);
 app.component('view-classes', ClassesView);
 app.component('view-teachers', TeachersView);
 app.component('view-templates', TemplateManagerView);
@@ -55,6 +56,7 @@ app.component('view-settings', SettingsView);
 Router.register('dashboard', 'view-dashboard');
 Router.register('drafts', 'view-drafts');
 Router.register('students', 'view-students');
+Router.register('growth', 'view-growth');
 Router.register('classes', 'view-classes');
 Router.register('teachers', 'view-teachers');
 Router.register('templates', 'view-templates');

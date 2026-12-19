@@ -64,8 +64,9 @@ const StudentsView = {
         <el-table-column prop="note" label="备注" min-width="120">
           <template #default="{ row }">{{ row.note || '-' }}</template>
         </el-table-column>
-        <el-table-column label="操作" width="270" fixed="right">
+        <el-table-column label="操作" width="330" fixed="right">
           <template #default="{ row }">
+            <el-button size="small" type="primary" plain @click="openGrowth(row)">成长档案</el-button>
             <el-button size="small" @click="editStudent(row)">编辑</el-button>
             <el-button size="small" @click="showTransferDialog(row)">转班</el-button>
             <el-button size="small" @click="showEnrollDialog(row)">加班</el-button>
@@ -458,6 +459,10 @@ const StudentsView = {
     exportCsv() {
       const url = API.students.exportCsv({ keyword: this.searchKeyword || undefined });
       window.open(url, '_blank');
+    },
+
+    openGrowth(row) {
+      window.location.hash = '#growth?student_id=' + row.id;
     },
 
     showTransferDialog(row) {

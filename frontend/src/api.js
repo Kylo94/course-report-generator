@@ -161,6 +161,7 @@ const API = {
     delete(id) { return API.delete(`/api/students/${id}`); },
     batchCreate(data) { return API.post('/api/students/batch', data); },
     classes(id) { return API.get(`/api/students/${id}/classes`); },
+    growth(id) { return API.get(`/api/students/${id}/growth`); },
     transfer(id, data) { return API.post(`/api/students/${id}/transfer`, data); },
     unenroll(id) { return API.post(`/api/students/${id}/unenroll`, {}); },
     enroll(id, data) { return API.post(`/api/students/${id}/enroll`, data); },
@@ -203,6 +204,18 @@ const API = {
     create(data) { return API.post('/api/teachers', data); },
     update(id, data) { return API.patch(`/api/teachers/${id}`, data); },
     delete(id) { return API.delete(`/api/teachers/${id}`); },
+  },
+
+  dimensions: {
+    list(includeInactive = false) { return API.get(`/api/dimensions${includeInactive ? '?include_inactive=true' : ''}`); },
+    create(data) { return API.post('/api/dimensions', data); },
+    update(id, data) { return API.patch(`/api/dimensions/${id}`, data); },
+    delete(id) { return API.delete(`/api/dimensions/${id}`); },
+  },
+
+  scores: {
+    get(batchId) { return API.get(`/api/batch-reports/${batchId}/scores`); },
+    put(batchId, scores) { return API.put(`/api/batch-reports/${batchId}/scores`, { scores }); },
   },
 
   // =====================

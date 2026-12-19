@@ -47,6 +47,7 @@ const Router = {
       dashboard: '首页',
       drafts: '草稿管理',
       students: '学生管理',
+      growth: '成长档案',
       classes: '班级管理',
       teachers: '教师与班级',
       templates: '模板管理',
