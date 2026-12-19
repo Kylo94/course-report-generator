@@ -73,6 +73,7 @@ Thumbs.db
 # =========================
 data/app.db
 data/app.db-*
+data/app.db.bak-*
 data/reports/*
 !data/reports/.gitkeep
 data/screenshots/*

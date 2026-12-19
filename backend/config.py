@@ -73,6 +73,9 @@ class AppMeta(BaseModel):
     version: str = APP_VERSION
     debug: bool = True
     log_level: str = "INFO"
+    # v2 改造（P0）：运行模式（安装时选定）/ 当前教师（弱隔离，无登录）
+    app_mode: str = "personal"
+    current_teacher_id: int | None = None
 
 
 class DatabaseConfig(BaseModel):
@@ -476,6 +479,10 @@ def apply_user_settings(settings: Settings, user_data: dict[str, Any]) -> None:
         settings.image.enabled = user_data["image_enabled"]
     if "auto_save_interval_seconds" in user_data:
         settings.draft.auto_save_interval_seconds = user_data["auto_save_interval_seconds"]
+    if "app_mode" in user_data:
+        settings.app.app_mode = user_data["app_mode"]
+    if "current_teacher_id" in user_data:
+        settings.app.current_teacher_id = user_data["current_teacher_id"]
 
     for key, attr in LLM_USER_FIELDS.items():
         if key in user_data:
@@ -495,6 +502,8 @@ def _collect_user_data(settings: Settings) -> dict[str, Any]:
         "image_quality": settings.image.quality,
         "image_enabled": settings.image.enabled,
         "auto_save_interval_seconds": settings.draft.auto_save_interval_seconds,
+        "app_mode": settings.app.app_mode,
+        "current_teacher_id": settings.app.current_teacher_id,
         "llm_provider": settings.llm.provider,
         "llm_base_url": settings.llm.base_url or "",
         "llm_default_model": settings.llm.default_model,

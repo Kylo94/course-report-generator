@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload
 
 from backend.models import Class, Student
+from backend.models.student_class import StudentClass
 from backend.schemas.student import StudentCreate, StudentUpdate
 from backend.utils.logger import get_logger
 
@@ -33,6 +34,28 @@ class ClassNotFoundError(Exception):
         super().__init__(f"班级不存在: id={class_id}")
 
 
+async def _ensure_link(
+    session: AsyncSession, student_id: int, class_id: int, *, primary: bool
+) -> StudentClass:
+    """upsert 一条在班关联（幂等）：存在则复活（left_at=None）。"""
+    row = (await session.execute(
+        select(StudentClass).where(
+            StudentClass.student_id == student_id,
+            StudentClass.class_id == class_id,
+        )
+    )).scalar_one_or_none()
+    if row is None:
+        row = StudentClass(
+            student_id=student_id, class_id=class_id, is_primary=1 if primary else 0
+        )
+        session.add(row)
+    else:
+        row.left_at = None
+        if primary:
+            row.is_primary = 1
+    return row
+
+
 async def create_student(session: AsyncSession, data: StudentCreate) -> Student:
     """创建学生。"""
     if data.class_id is not None:
@@ -42,6 +65,9 @@ async def create_student(session: AsyncSession, data: StudentCreate) -> Student:
 
     student = Student(**data.model_dump())
     session.add(student)
+    await session.flush()  # 拿到 student.id 后再写关联
+    if student.class_id is not None:
+        await _ensure_link(session, student.id, student.class_id, primary=True)
     await session.commit()
     await session.refresh(student)
     log.info("学生已创建: id=%s name=%s", student.id, student.name)
@@ -91,17 +117,37 @@ async def list_students(
 async def update_student(
     session: AsyncSession, student_id: int, data: StudentUpdate
 ) -> Student:
-    """更新学生。"""
+    """更新学生。class_id 变化时同步 student_classes 主班关联。"""
     student = await get_student(session, student_id)
 
-    if data.class_id is not None and data.class_id != student.class_id:
-        klass = await session.get(Class, data.class_id)
-        if klass is None:
-            raise ClassNotFoundError(data.class_id)
-
     update_data = data.model_dump(exclude_unset=True)
+    class_changed = "class_id" in update_data and update_data["class_id"] != student.class_id
+    new_class_id = update_data.get("class_id")
+
+    if class_changed and new_class_id is not None:
+        klass = await session.get(Class, new_class_id)
+        if klass is None:
+            raise ClassNotFoundError(new_class_id)
+
     for key, value in update_data.items():
         setattr(student, key, value)
+
+    if class_changed:
+        # 关闭旧主班关联（软删）
+        old_links = (await session.execute(
+            select(StudentClass).where(
+                StudentClass.student_id == student_id,
+                StudentClass.left_at.is_(None),
+            )
+        )).scalars().all()
+        now = datetime.now()
+        for link in old_links:
+            if link.is_primary:
+                link.left_at = now
+                link.is_primary = 0
+        if new_class_id is not None:
+            await _ensure_link(session, student_id, new_class_id, primary=True)
+
     await session.commit()
     await session.refresh(student)
     log.info("学生已更新: id=%s", student_id)
@@ -109,8 +155,13 @@ async def update_student(
 
 
 async def delete_student(session: AsyncSession, student_id: int) -> None:
-    """删除学生。"""
+    """删除学生（显式清理班级关联）。"""
+    from sqlalchemy import delete as sa_delete
+
     student = await get_student(session, student_id)
+    await session.execute(
+        sa_delete(StudentClass).where(StudentClass.student_id == student_id)
+    )
     await session.delete(student)
     await session.commit()
     log.info("学生已删除: id=%s", student_id)
@@ -121,8 +172,12 @@ async def batch_delete_students(
 ) -> int:
     """批量删除学生。返回实际删除的条数。"""
     from sqlalchemy import delete as sa_delete
+
     from backend.models.student import Student
 
+    await session.execute(
+        sa_delete(StudentClass).where(StudentClass.student_id.in_(student_ids))
+    )
     result = await session.execute(
         sa_delete(Student).where(Student.id.in_(student_ids))
     )
@@ -147,11 +202,86 @@ async def batch_create_students(
 
     students = [Student(**d.model_dump()) for d in data_list]
     session.add_all(students)
+    await session.flush()  # 拿到所有 id 后再写关联
+    for s in students:
+        if s.class_id is not None:
+            await _ensure_link(session, s.id, s.class_id, primary=True)
     await session.commit()
     for s in students:
         await session.refresh(s)
     log.info("批量创建学生: %d 条", len(students))
     return students
+
+
+async def transfer_student(
+    session: AsyncSession, student_id: int, target_class_id: int | None
+) -> Student:
+    """转班：关闭全部在班关联 → 加入目标班并设为主班。
+
+    target=None 即退课/休课（v1.5 #33：学生与班级可解绑）。
+    """
+    student = await get_student(session, student_id)
+    if target_class_id is not None:
+        if await session.get(Class, target_class_id) is None:
+            raise ClassNotFoundError(target_class_id)
+
+    active = (await session.execute(
+        select(StudentClass).where(
+            StudentClass.student_id == student_id,
+            StudentClass.left_at.is_(None),
+        )
+    )).scalars().all()
+    now = datetime.now()
+    for link in active:
+        link.left_at = now
+        link.is_primary = 0
+
+    if target_class_id is not None:
+        await _ensure_link(session, student_id, target_class_id, primary=True)
+        student.class_id = target_class_id
+    else:
+        student.class_id = None
+
+    await session.commit()
+    await session.refresh(student)
+    log.info("学生转班: id=%s -> class=%s", student_id, target_class_id)
+    return student
+
+
+async def unenroll_student(session: AsyncSession, student_id: int) -> Student:
+    """退课/休课：转班到 None，保留历史归属。"""
+    return await transfer_student(session, student_id, None)
+
+
+async def enroll_student(session: AsyncSession, student_id: int, class_id: int) -> Student:
+    """加入第二个班（不改变主班 / students.class_id）。"""
+    student = await get_student(session, student_id)
+    if await session.get(Class, class_id) is None:
+        raise ClassNotFoundError(class_id)
+    await _ensure_link(session, student_id, class_id, primary=False)
+    await session.commit()
+    log.info("学生加入第二班: id=%s -> class=%s", student_id, class_id)
+    return student
+
+
+async def list_student_classes(session: AsyncSession, student_id: int) -> list[dict]:
+    """列出学生全部班级归属（含已离开的历史记录）。"""
+    await get_student(session, student_id)  # 校验存在
+    rows = (await session.execute(
+        select(StudentClass, Class.name)
+        .join(Class, StudentClass.class_id == Class.id)
+        .where(StudentClass.student_id == student_id)
+        .order_by(StudentClass.is_primary.desc(), StudentClass.id.asc())
+    )).all()
+    return [
+        {
+            "class_id": link.class_id,
+            "class_name": class_name,
+            "is_primary": link.is_primary,
+            "left_at": link.left_at,
+        }
+        for link, class_name in rows
+    ]
 
 
 async def export_students_csv(

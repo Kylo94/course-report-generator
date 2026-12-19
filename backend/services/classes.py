@@ -39,10 +39,18 @@ async def get_class(session: AsyncSession, class_id: int) -> Class:
     return klass
 
 
-async def list_classes(session: AsyncSession) -> tuple[Sequence[Class], int]:
-    """获取班级列表（按 sort_order ASC, id ASC 排序）。"""
+async def list_classes(
+    session: AsyncSession, teacher_id: int | None = None
+) -> tuple[Sequence[Class], int]:
+    """获取班级列表（按 sort_order ASC, id ASC 排序）。
+
+    teacher_id 传入时按归属教师过滤；不传返回全部（旧行为不变）。
+    """
     stmt = select(Class).order_by(Class.sort_order.asc(), Class.id.asc())
     count_stmt = select(func.count()).select_from(Class)
+    if teacher_id is not None:
+        stmt = stmt.where(Class.teacher_id == teacher_id)
+        count_stmt = count_stmt.where(Class.teacher_id == teacher_id)
     items = (await session.execute(stmt)).scalars().all()
     total = (await session.execute(count_stmt)).scalar_one()
     return items, total
@@ -68,8 +76,18 @@ async def update_class(
 
 
 async def delete_class(session: AsyncSession, class_id: int) -> None:
-    """删除班级（学生 class_id 自动置 NULL）。"""
+    """删除班级（显式清理 student_classes 关联）。
+
+    SQLite 外键默认关闭，级联不生效，故手动删除关联行（保留学生本体）。
+    学生主班 students.class_id 的置空沿用既有行为。
+    """
+    from sqlalchemy import delete as sa_delete
+    from backend.models.student_class import StudentClass
+
     klass = await get_class(session, class_id)
+    await session.execute(
+        sa_delete(StudentClass).where(StudentClass.class_id == class_id)
+    )
     await session.delete(klass)
     await session.commit()
     log.info("班级已删除: id=%s", class_id)

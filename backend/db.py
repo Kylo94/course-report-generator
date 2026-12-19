@@ -154,13 +154,38 @@ async def _migrate_schema() -> None:
                 sa.text("ALTER TABLE batch_reports ADD COLUMN student_showcase_photos TEXT")
             )
 
+        # ===== v2 改造（P0）: 教师 / 多班级 =====
+        if not await conn.run_sync(_has_column, "classes", "teacher_id"):
+            _log.info("迁移数据库: 添加 classes.teacher_id 列")
+            await conn.execute(
+                sa.text("ALTER TABLE classes ADD COLUMN teacher_id INTEGER")
+            )
+        # 回填：老学生的主班进 student_classes（幂等）
+        await conn.execute(sa.text("""
+            INSERT INTO student_classes (student_id, class_id, is_primary, left_at)
+            SELECT s.id, s.class_id, 1, NULL
+            FROM students s
+            WHERE s.class_id IS NOT NULL
+              AND NOT EXISTS (
+                  SELECT 1 FROM student_classes sc
+                  WHERE sc.student_id = s.id AND sc.class_id = s.class_id
+              )
+        """))
+
 
 async def init_db(echo: bool = False) -> None:
     """
     初始化数据库：创建所有表。
     """
     # 确保所有 model 已导入（register tables）
-    from backend.models import batch_report, course_record, klass, student  # noqa: F401
+    from backend.models import (  # noqa: F401
+        batch_report,
+        course_record,
+        klass,
+        student,
+        student_class,
+        teacher,
+    )
 
     engine = get_engine()
     async with engine.begin() as conn:
@@ -173,7 +198,14 @@ async def init_db(echo: bool = False) -> None:
 
 async def reset_db() -> None:
     """删除所有表（仅用于测试）。"""
-    from backend.models import klass, student  # noqa: F401
+    from backend.models import (  # noqa: F401
+        batch_report,
+        course_record,
+        klass,
+        student,
+        student_class,
+        teacher,
+    )
 
     engine = get_engine()
     async with engine.begin() as conn:

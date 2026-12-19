@@ -41,9 +41,12 @@ async def create_class(
     return await _to_read(session, klass)
 
 
-@router.get("", response_model=ClassList, summary="班级列表")
-async def list_classes(session: AsyncSession = Depends(get_session)) -> ClassList:
-    items, total = await class_svc.list_classes(session)
+@router.get("", response_model=ClassList, summary="班级列表（可按教师过滤）")
+async def list_classes(
+    teacher_id: int | None = None,
+    session: AsyncSession = Depends(get_session),
+) -> ClassList:
+    items, total = await class_svc.list_classes(session, teacher_id=teacher_id)
     reads = []
     for k in items:
         reads.append(await _to_read(session, k))
@@ -166,6 +169,7 @@ async def _to_read(session: AsyncSession, klass: Class) -> ClassRead:
         schedule_time=klass.schedule_time,
         repo_path=klass.repo_path,
         branch=klass.branch,
+        teacher_id=klass.teacher_id,
         student_count=student_count,
         created_at=klass.created_at,
         updated_at=klass.updated_at,

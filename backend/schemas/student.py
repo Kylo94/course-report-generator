@@ -45,8 +45,34 @@ class StudentRead(StudentBase):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
+    class_ids: list[int] = Field(default_factory=list, description="所在班级 ID 列表（含第二班）")
     created_at: datetime
     updated_at: datetime
+
+
+class TransferRequest(BaseModel):
+    """转班请求。class_id=null 表示退课/休课（v1.5 #33）。"""
+    class_id: int | None = Field(None, description="目标班级 ID；null=退课/休课")
+
+
+class EnrollRequest(BaseModel):
+    """加入第二个班级请求（不改变主班）。"""
+    class_id: int = Field(..., description="要加入的班级 ID")
+
+
+class StudentClassRead(BaseModel):
+    """学生-班级归属记录。"""
+    model_config = ConfigDict(from_attributes=True)
+
+    class_id: int
+    class_name: str
+    is_primary: int
+    left_at: datetime | None = None
+
+
+class StudentClassList(BaseModel):
+    """学生班级归属列表。"""
+    items: list[StudentClassRead]
 
 
 class StudentList(BaseModel):

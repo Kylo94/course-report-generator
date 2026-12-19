@@ -19,6 +19,7 @@ class ClassBase(BaseModel):
     schedule_time: str | None = Field(None, max_length=32, description="上课时间")
     repo_path: str | None = Field(None, max_length=512, description="课程 Git 仓库绝对路径")
     branch: str | None = Field(None, max_length=128, description="绑定的分支名")
+    teacher_id: int | None = Field(None, description="归属教师 ID（NULL=未分配）")
 
     @model_validator(mode="after")
     def _validate_binding(self) -> ClassBase:
@@ -37,6 +38,7 @@ class ClassUpdate(BaseModel):
     schedule_time: str | None = Field(None, max_length=32)
     repo_path: str | None = Field(None, max_length=512)
     branch: str | None = Field(None, max_length=128)
+    teacher_id: int | None = None
 
 
 class ClassRead(ClassBase):

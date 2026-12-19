@@ -33,8 +33,14 @@ const StudentsView = {
         <el-table-column type="selection" width="40" />
         <el-table-column prop="id" label="ID" width="60" />
         <el-table-column prop="name" label="姓名" width="100" />
-        <el-table-column label="班级" width="120">
-          <template #default="{ row }">{{ className(row.class_id) }}</template>
+        <el-table-column label="班级" width="170">
+          <template #default="{ row }">
+            <span>{{ className(row.class_id) }}</span>
+            <el-tag v-if="(row.class_ids || []).length > 1" size="small" type="warning" style="margin-left:4px;">
+              +{{ row.class_ids.length - 1 }}班
+            </el-tag>
+            <el-tag v-else-if="!row.class_id" size="small" type="info">未分班</el-tag>
+          </template>
         </el-table-column>
         <el-table-column prop="gender" label="性别" width="60">
           <template #default="{ row }">{{ row.gender || '-' }}</template>
@@ -58,9 +64,12 @@ const StudentsView = {
         <el-table-column prop="note" label="备注" min-width="120">
           <template #default="{ row }">{{ row.note || '-' }}</template>
         </el-table-column>
-        <el-table-column label="操作" width="160" fixed="right">
+        <el-table-column label="操作" width="270" fixed="right">
           <template #default="{ row }">
             <el-button size="small" @click="editStudent(row)">编辑</el-button>
+            <el-button size="small" @click="showTransferDialog(row)">转班</el-button>
+            <el-button size="small" @click="showEnrollDialog(row)">加班</el-button>
+            <el-button size="small" v-if="row.class_id" @click="unenroll(row)">退课</el-button>
             <el-button size="small" type="danger" @click="deleteStudent(row)">删除</el-button>
           </template>
         </el-table-column>
@@ -166,6 +175,44 @@ const StudentsView = {
           <el-button @click="showImportDialog = false">关闭</el-button>
         </template>
       </el-dialog>
+
+      <!-- 转班弹窗 -->
+      <el-dialog v-model="transferVisible" title="转班 / 退课" width="420px">
+        <div style="margin-bottom:12px;color:#606266;">
+          学生：<b>{{ transferStudent && transferStudent.name }}</b>
+        </div>
+        <el-form size="small" label-width="90px">
+          <el-form-item label="目标班级">
+            <el-select v-model="transferTarget" placeholder="选择班级" style="width:240px" clearable>
+              <el-option label="— 退课/休课（无班级）—" :value="null" />
+              <el-option v-for="c in classList" :key="c.id" :label="c.name" :value="c.id" />
+            </el-select>
+          </el-form-item>
+        </el-form>
+        <div style="color:#909399;font-size:12px;">选择「退课/休课」将移出所有班级，历史记录仍保留在学生档案中。</div>
+        <template #footer>
+          <el-button @click="transferVisible = false">取消</el-button>
+          <el-button type="primary" @click="doTransfer" :loading="transfering">确定</el-button>
+        </template>
+      </el-dialog>
+
+      <!-- 加班弹窗（加入第二班） -->
+      <el-dialog v-model="enrollVisible" title="加入第二班" width="420px">
+        <div style="margin-bottom:12px;color:#606266;">
+          学生：<b>{{ enrollStudent && enrollStudent.name }}</b>；主班不变，仅增加一个班级归属。
+        </div>
+        <el-form size="small" label-width="90px">
+          <el-form-item label="班级">
+            <el-select v-model="enrollTarget" placeholder="选择班级" style="width:240px">
+              <el-option v-for="c in classList" :key="c.id" :label="c.name" :value="c.id" />
+            </el-select>
+          </el-form-item>
+        </el-form>
+        <template #footer>
+          <el-button @click="enrollVisible = false">取消</el-button>
+          <el-button type="primary" @click="doEnroll" :loading="enrolling">确定</el-button>
+        </template>
+      </el-dialog>
     </div>
   `,
 
@@ -196,6 +243,16 @@ const StudentsView = {
 
       // 导入默认值
       importDefaults: { class_id: null, base_level: '入门', grade: '' },
+
+      // 转班 / 加班
+      transferVisible: false,
+      transferStudent: null,
+      transferTarget: null,
+      transfering: false,
+      enrollVisible: false,
+      enrollStudent: null,
+      enrollTarget: null,
+      enrolling: false,
     };
   },
 
@@ -401,6 +458,65 @@ const StudentsView = {
     exportCsv() {
       const url = API.students.exportCsv({ keyword: this.searchKeyword || undefined });
       window.open(url, '_blank');
+    },
+
+    showTransferDialog(row) {
+      this.transferStudent = row;
+      this.transferTarget = row.class_id || null;
+      this.transferVisible = true;
+    },
+
+    async doTransfer() {
+      if (!this.transferStudent) return;
+      this.transfering = true;
+      try {
+        await API.students.transfer(this.transferStudent.id, { class_id: this.transferTarget || null });
+        this.$message.success(this.transferTarget ? '转班成功' : '已退课/休课');
+        this.transferVisible = false;
+        await this.loadStudents();
+      } catch (e) {
+        this.$message.error('转班失败: ' + e.message);
+      } finally {
+        this.transfering = false;
+      }
+    },
+
+    showEnrollDialog(row) {
+      this.enrollStudent = row;
+      this.enrollTarget = null;
+      this.enrollVisible = true;
+    },
+
+    async doEnroll() {
+      if (!this.enrollStudent || !this.enrollTarget) {
+        this.$message.warning('请选择班级');
+        return;
+      }
+      this.enrolling = true;
+      try {
+        await API.students.enroll(this.enrollStudent.id, { class_id: this.enrollTarget });
+        this.$message.success('已加入第二班');
+        this.enrollVisible = false;
+        await this.loadStudents();
+      } catch (e) {
+        this.$message.error('加班失败: ' + e.message);
+      } finally {
+        this.enrolling = false;
+      }
+    },
+
+    unenroll(row) {
+      this.$confirm(`确定让「${row.name}」退课/休课？将移出所有班级，历史记录保留。`, '提示', {
+        type: 'warning',
+      }).then(async () => {
+        try {
+          await API.students.unenroll(row.id);
+          this.$message.success('已退课/休课');
+          await this.loadStudents();
+        } catch (e) {
+          this.$message.error('退课失败: ' + e.message);
+        }
+      }).catch(() => {});
     },
   },
 };

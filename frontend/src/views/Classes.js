@@ -8,12 +8,22 @@ const ClassesView = {
       <!-- 工具栏 -->
       <div class="toolbar">
         <el-button type="success" @click="showCreateDialog">+ 新建班级</el-button>
+        <el-select v-model="filterTeacherId" placeholder="全部教师" clearable style="width:160px"
+          @change="loadClasses">
+          <el-option v-for="t in teacherList" :key="t.id" :label="t.name" :value="t.id" />
+        </el-select>
       </div>
 
       <!-- 数据表格 -->
       <el-table :data="classes" v-loading="loading" stripe style="width:100%">
         <el-table-column prop="id" label="ID" width="60" />
         <el-table-column prop="name" label="班级名称" min-width="150" />
+        <el-table-column label="归属教师" width="120">
+          <template #default="{ row }">
+            <span v-if="row.teacher_id">{{ teacherName(row.teacher_id) }}</span>
+            <span v-else style="color:#c0c4cc">未分配</span>
+          </template>
+        </el-table-column>
         <el-table-column prop="schedule_day" label="上课日" width="120">
           <template #default="{ row }">{{ row.schedule_day || '-' }}</template>
         </el-table-column>
@@ -47,6 +57,11 @@ const ClassesView = {
         <el-form :model="form" label-width="100px" size="small">
           <el-form-item label="班级名称" required>
             <el-input v-model="form.name" maxlength="30" />
+          </el-form-item>
+          <el-form-item label="归属教师">
+            <el-select v-model="form.teacher_id" placeholder="未分配" clearable style="width:200px">
+              <el-option v-for="t in teacherList" :key="t.id" :label="t.name" :value="t.id" />
+            </el-select>
           </el-form-item>
           <el-form-item label="上课日">
             <el-select v-model="form.schedule_day" placeholder="选择" style="width:140px">
@@ -97,22 +112,38 @@ const ClassesView = {
       isEditing: false,
       editingId: null,
       saving: false,
-      form: { name: '', schedule_day: '', schedule_time: '', repo_path: '', branch: '' },
+      form: { name: '', schedule_day: '', schedule_time: '', repo_path: '', branch: '', teacher_id: null },
       scheduleTime: null,
       repoList: [],
       branchOptions: [],
+      teacherList: [],
+      filterTeacherId: null,
     };
   },
 
   async mounted() {
-    await Promise.all([this.loadClasses(), this.loadRepos()]);
+    await Promise.all([this.loadClasses(), this.loadRepos(), this.loadTeachers()]);
   },
 
   methods: {
+    async loadTeachers() {
+      try {
+        const result = await API.teachers.list();
+        this.teacherList = result.items || [];
+      } catch (e) {
+        this.$message.error('加载教师列表失败: ' + e.message);
+      }
+    },
+
+    teacherName(id) {
+      const t = this.teacherList.find(x => x.id === id);
+      return t ? t.name : '未知';
+    },
+
     async loadClasses() {
       this.loading = true;
       try {
-        const result = await API.classes.list();
+        const result = await API.classes.list(this.filterTeacherId || undefined);
         this.classes = result.items || [];
       } catch (e) {
         this.$message.error('加载班级列表失败: ' + e.message);
@@ -149,7 +180,11 @@ const ClassesView = {
     showCreateDialog() {
       this.isEditing = false;
       this.editingId = null;
-      this.form = { name: '', schedule_day: '', schedule_time: '', repo_path: '', branch: '' };
+      // 默认归属当前教师
+      this.form = {
+        name: '', schedule_day: '', schedule_time: '', repo_path: '', branch: '',
+        teacher_id: this.$root && this.$root.currentTeacherId ? this.$root.currentTeacherId : null,
+      };
       this.branchOptions = [];
       this.scheduleTime = null;
       this.dialogVisible = true;
@@ -168,6 +203,7 @@ const ClassesView = {
         schedule_time: row.schedule_time || '',
         repo_path: row.repo_path || '',
         branch: row.branch || '',
+        teacher_id: row.teacher_id || null,
       };
       this.onRepoChange(this.form.repo_path);
       if (row.schedule_time) {
