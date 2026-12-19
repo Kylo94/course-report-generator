@@ -123,6 +123,38 @@ const BatchReportView = {
                 <div class="mode-name">手动填写内容（无代码）</div>
                 <div class="mode-desc">适合机器人编程等课程：不用选目录，直接填写课程描述与知识点。</div>
               </div>
+              <div class="workflow-mode-card" :class="{ 'is-active': dataSourceMode === 'course' }"
+                @click="chooseCourseMode">
+                <div class="mode-icon">📚</div>
+                <div class="mode-name">课程库（P3）</div>
+                <div class="mode-desc">从课程库选一节课，自动带入知识点与两张默认图。</div>
+              </div>
+            </div>
+            <!-- P3: 课程库来源 -->
+            <div v-if="dataSourceMode === 'course'" class="workflow-course-source" style="margin-top:12px;">
+              <div class="preview-label">搜索并选择课程</div>
+              <el-input v-model="courseSearchQ" placeholder="输入课程名或知识点搜索" clearable
+                @keyup.enter="searchCourseLessons" style="max-width:420px;">
+                <template #append><el-button @click="searchCourseLessons">搜索</el-button></template>
+              </el-input>
+              <div v-if="courseSearchResults.length" style="margin-top:10px;">
+                <div v-for="ls in courseSearchResults" :key="ls.id"
+                  @click="selectCourseLesson(ls)"
+                  style="padding:8px 10px;border:1px solid #e4e7ed;border-radius:6px;margin-bottom:6px;cursor:pointer;"
+                  :style="{borderColor: courseLessonId === ls.id ? '#3b6ef6' : '#e4e7ed', background: courseLessonId === ls.id ? '#f0f7ff' : '#fff'}">
+                  <div style="font-weight:600;">{{ ls.name }}</div>
+                  <div style="color:#909399;font-size:12px;">{{ ls.path.course_type }} › {{ ls.path.stage }} › {{ ls.path.chapter }}</div>
+                  <div style="color:#606266;font-size:12px;margin-top:4px;">知识点：{{ ls.knowledge_points.join('、') || '（无）' }}</div>
+                </div>
+              </div>
+              <div v-if="courseLessonId" style="margin-top:10px;color:#67c23a;font-size:13px;">
+                ✅ 已选择课程：{{ selectedCourseLesson ? selectedCourseLesson.name : courseLessonId }}
+                <span v-if="selectedCourseLesson && selectedCourseLesson.default_showcase_image"> · 已带默认作品图</span>
+                <span v-if="selectedCourseLesson && selectedCourseLesson.default_process_image"> · 已带默认过程图</span>
+              </div>
+              <div v-else class="workflow-hint" style="margin-top:8px;">
+                选择课程后，其知识点会自动填入第 2 步；未手填知识点时以课程库为准。
+              </div>
             </div>
             <div v-if="dataSourceMode === 'manual'" class="workflow-folder-row">
               <el-input v-model="config.project_folder" placeholder="输入本课项目文件夹路径" size="default" />
@@ -486,29 +518,59 @@ const BatchReportView = {
                     @click="exportSingleReport(r)">导出报告</el-button>
                   <el-button v-if="batchId" size="small" link type="info"
                     @click="previewReport(r)">预览</el-button>
-                  <!-- PR3: 展示图上传 -->
+                  <!-- P3: 作品图①（原展示图） -->
                   <el-upload
                     v-if="batchId"
-                    :http-request="(opts) => handleShowcaseUpload(opts, r)"
+                    :http-request="(opts) => handleShowcaseUpload(opts, r, 'works')"
                     :show-file-list="false" accept="image/jpeg,image/png,image/webp"
                   >
                     <el-button size="small" link type="warning"
-                      title="展示图会显示在报告首页的「项目运行效果」位置，不会额外占用版面">
-                      {{ showcasePhotos[r.student_id] ? '🖼️ 替换展示图' : '📷 上传展示图' }}
+                      title="作品图①：显示在本学生报告的作品图位置，覆盖默认图">
+                      {{ showcasePhotos[r.student_id] ? '🖼️ 替换作品图①' : '📷 作品图①' }}
                     </el-button>
                   </el-upload>
                   <el-button v-if="showcasePhotos[r.student_id]" size="small" link type="danger"
-                    @click="handleShowcaseDelete(r)">删除展示图</el-button>
+                    @click="handleShowcaseDelete(r, 'works')">删作品图①</el-button>
+                  <!-- P3: 过程图② -->
+                  <el-upload
+                    v-if="batchId"
+                    :http-request="(opts) => handleShowcaseUpload(opts, r, 'process')"
+                    :show-file-list="false" accept="image/jpeg,image/png,image/webp"
+                  >
+                    <el-button size="small" link type="warning"
+                      title="过程图②：显示在本学生报告的过程图位置，覆盖默认图">
+                      {{ processPhotos[r.student_id] ? '🖼️ 替换过程图②' : '📷 过程图②' }}
+                    </el-button>
+                  </el-upload>
+                  <el-button v-if="processPhotos[r.student_id]" size="small" link type="danger"
+                    @click="handleShowcaseDelete(r, 'process')">删过程图②</el-button>
                 </span>
               </div>
-              <!-- PR3: 已上传的展示图缩略图 -->
-              <div v-if="showcasePhotos[r.student_id]" style="margin-bottom:6px;">
-                <img :src="showcasePhotos[r.student_id]"
-                  style="max-width:200px;max-height:120px;border-radius:4px;border:1px solid #ebeef5;" />
-                <span v-if="uploadingShowcase[r.student_id]" style="color:#409eff;font-size:12px;margin-left:8px;">
+              <!-- P3: 已上传的作品图① / 过程图② 缩略图 -->
+              <div v-if="showcasePhotos[r.student_id] || processPhotos[r.student_id]" style="margin-bottom:6px;display:flex;gap:12px;">
+                <div v-if="showcasePhotos[r.student_id]">
+                  <div style="font-size:11px;color:#909399;">作品图①</div>
+                  <img :src="showcasePhotos[r.student_id]"
+                    style="max-width:160px;max-height:100px;border-radius:4px;border:1px solid #ebeef5;" />
+                </div>
+                <div v-if="processPhotos[r.student_id]">
+                  <div style="font-size:11px;color:#909399;">过程图②</div>
+                  <img :src="processPhotos[r.student_id]"
+                    style="max-width:160px;max-height:100px;border-radius:4px;border:1px solid #ebeef5;" />
+                </div>
+                <span v-if="uploadingShowcase[r.student_id]" style="color:#409eff;font-size:12px;">
                   上传中...
                 </span>
               </div>
+              <!-- P3: 五维评分组件 -->
+              <score-panel
+                v-if="batchId"
+                :batch-id="batchId"
+                :student-id="r.student_id"
+                :dimensions="dimensions"
+                :scores="scoreMap[r.student_id] || {}"
+                @saved="onScoreSaved"
+              />
               <el-input v-model="r.evaluation" type="textarea" :rows="3"
                 maxlength="500" show-word-limit placeholder="输入该学生评价" />
               <div v-if="r.error" style="margin-top:4px;color:#f56c6c;font-size:12px;">{{ r.error }}</div>
@@ -827,6 +889,14 @@ const BatchReportView = {
       // 分步向导
       workflowStep: 1,
       dataSourceMode: 'manual',
+      // P3: 课程库来源
+      courseSearchQ: '',
+      courseSearchResults: [],
+      courseLessonId: null,
+      selectedCourseLesson: null,
+      // P3: 五维评分（batchId → scores）
+      dimensions: [],
+      scoreMap: {},
       exportProgress: 0,
       exportProgressText: '',
       // 课程日期是否已被教师手动修改（手动后 Git 自动识别不再覆盖）
@@ -940,6 +1010,8 @@ const BatchReportView = {
       // PR3: 学生展示图（每学生独有）
       // 结构: { [studentId]: { path, uploading } }
       showcasePhotos: {},
+      // P3: 学生过程图②（每学生独有）
+      processPhotos: {},
       // PR3: 各学生上传中标记
       uploadingShowcase: {},
       // 按勾选导出：exportChecked[student_id] = true/false（默认全选）
@@ -1109,7 +1181,10 @@ const BatchReportView = {
     'config.code_screenshots': { deep: true, handler: 'markAutosaveDirty' },
     'config.homework_screenshots': { deep: true, handler: 'markAutosaveDirty' },
     // 进入第 2 步或课程目录变化时，刷新阶段芯片（含判断来源）
-    workflowStep(step) { if (step === 2) this.loadCourseStage(); },
+    workflowStep(step) {
+      if (step === 2) this.loadCourseStage();
+      if (step === 3 && this.batchId && !this.dimensions.length) this.loadScores();
+    },
     'config.project_folder': 'loadCourseStage',
   },
 
@@ -1389,10 +1464,9 @@ const BatchReportView = {
 
     async loadFirstStudentId(classId) {
       try {
-        // 加载较多学生以确保覆盖目标班级的学生
-        const result = await API.students.list({ page: 1, page_size: 200 });
-        const students = result.items || [];
-        this.studentList = students.filter(s => s.class_id === classId);
+        // P3: 服务端按班级过滤，避免 200 上限漏人（200+ 学生班级）
+        const result = await API.students.list({ class_id: classId, page: 1, page_size: 500 });
+        this.studentList = result.items || [];
         this.firstStudentId = this.studentList.length > 0 ? this.studentList[0].id : null;
         // 初始化逐学生观察字典与第 2 步生成勾选（默认全选）
         this.observations = {};
@@ -1502,6 +1576,39 @@ const BatchReportView = {
       if (!this.bindingInfo) {
         this.$message.warning('该班级未绑定仓库/分支，请先到「班级管理」绑定，或改用手动选择目录/手动填写内容');
       }
+    },
+
+    // P3: 课程库来源
+    chooseCourseMode() {
+      this.dataSourceMode = 'course';
+      this.isNoCode = true;  // 课程库内容以知识点为准，无需分析代码
+      if (!this.courseSearchResults.length && !this.courseLessonId) {
+        this.searchCourseLessons();
+      }
+    },
+    async searchCourseLessons() {
+      try {
+        const q = (this.courseSearchQ || '').trim();
+        this.courseSearchResults = await API.courses.search(q, 20);
+        if (!this.courseSearchResults.length) {
+          this.$message.info('未找到课程，可换关键词或改用其他来源');
+        }
+      } catch (e) {
+        this.$message.error('搜索课程库失败: ' + e.message);
+      }
+    },
+    selectCourseLesson(ls) {
+      this.courseLessonId = ls.id;
+      this.selectedCourseLesson = ls;
+      // 回填知识点（用户可到第 2 步再改）
+      if (ls.knowledge_points && ls.knowledge_points.length) {
+        this.sharedContent.knowledge_points = [...ls.knowledge_points].slice(0, 5);
+      }
+      // 课程名回填（≤10 字）
+      if (ls.name) {
+        this.config.course_topic = ls.name.slice(0, 10);
+      }
+      this.$message.success('已选择课程：' + ls.name);
     },
 
     /** 第 2 步：全选 / 清空本课生成人员 */
@@ -2098,6 +2205,12 @@ const BatchReportView = {
         code_screenshots: this.config.code_screenshots,
         homework_screenshots: this.config.homework_screenshots,
         existing_content: Object.keys(existingContent).length > 0 ? existingContent : null,
+        // P3: 课程库来源（后端据此兜底知识点与默认图）
+        course_lesson_id: this.dataSourceMode === 'course' ? this.courseLessonId : null,
+        works_image: this.dataSourceMode === 'course' && this.selectedCourseLesson
+          ? (this.selectedCourseLesson.default_showcase_image || null) : null,
+        process_image: this.dataSourceMode === 'course' && this.selectedCourseLesson
+          ? (this.selectedCourseLesson.default_process_image || null) : null,
       };
 
       this.batchRunning = true;
@@ -2312,6 +2425,8 @@ const BatchReportView = {
 
       if (this.batchId) {
         await this.loadSharedFromBatch(this.batchId);
+        // P3: 加载五维评分（维度 + 已有分数）
+        await this.loadScores();
         this.markAutosaveSaved();
       }
 
@@ -2451,8 +2566,8 @@ const BatchReportView = {
       }
     },
 
-    // ===== PR3: 学生展示图 =====
-    async handleShowcaseUpload(opts, row) {
+    // ===== PR3 / P3: 学生图片（作品图① works / 过程图② process） =====
+    async handleShowcaseUpload(opts, row, kind = 'works') {
       if (!this.batchId || !row) return;
       const file = opts.file;
       if (!file) return;
@@ -2460,11 +2575,11 @@ const BatchReportView = {
       const sid = row.student_id;
       this.uploadingShowcase = { ...this.uploadingShowcase, [sid]: true };
       try {
-        // 1) 上传文件到 /api/assets/showcase/upload
+        // 1) 上传文件（kind 决定存 showcase/ 还是 assets/process/）
         const fd = new FormData();
         fd.append('file', file);
         const upResp = await fetch(
-          API.baseURL + `/api/assets/showcase/upload?batch_id=${this.batchId}&student_id=${sid}`,
+          API.baseURL + `/api/assets/showcase/upload?batch_id=${this.batchId}&student_id=${sid}&kind=${kind}`,
           { method: 'POST', body: fd }
         );
         if (!upResp.ok) {
@@ -2478,36 +2593,66 @@ const BatchReportView = {
         await fetch(API.baseURL + `/api/batch-reports/${this.batchId}/showcase`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ student_id: sid, path }),
+          body: JSON.stringify({ student_id: sid, path, kind }),
         }).then(r => {
           if (!r.ok) throw new Error('保存失败');
           return r.json();
         });
 
-        this.showcasePhotos = { ...this.showcasePhotos, [sid]: path };
-        this.$message.success(`${row.student_name} 展示图已上传`);
+        const label = kind === 'process' ? '过程图②' : '作品图①';
+        if (kind === 'process') {
+          this.processPhotos = { ...this.processPhotos, [sid]: path };
+        } else {
+          this.showcasePhotos = { ...this.showcasePhotos, [sid]: path };
+        }
+        this.$message.success(`${row.student_name} ${label}已上传`);
       } catch (e) {
-        console.error('展示图上传失败', e);
-        this.$message.error(`展示图上传失败: ${e.message || e}`);
+        console.error('图片上传失败', e);
+        this.$message.error(`图片上传失败: ${e.message || e}`);
       } finally {
         this.uploadingShowcase = { ...this.uploadingShowcase, [sid]: false };
       }
     },
 
-    async handleShowcaseDelete(row) {
+    async handleShowcaseDelete(row, kind = 'works') {
       if (!this.batchId || !row) return;
       const sid = row.student_id;
       try {
         await fetch(
-          API.baseURL + `/api/batch-reports/${this.batchId}/showcase/${sid}`,
+          API.baseURL + `/api/batch-reports/${this.batchId}/showcase/${sid}?kind=${kind}`,
           { method: 'DELETE' }
         );
-        const newPhotos = { ...this.showcasePhotos };
-        delete newPhotos[sid];
-        this.showcasePhotos = newPhotos;
-        this.$message.success(`${row.student_name} 展示图已删除`);
+        if (kind === 'process') {
+          const newPhotos = { ...this.processPhotos };
+          delete newPhotos[sid];
+          this.processPhotos = newPhotos;
+        } else {
+          const newPhotos = { ...this.showcasePhotos };
+          delete newPhotos[sid];
+          this.showcasePhotos = newPhotos;
+        }
+        this.$message.success(`${row.student_name} 图片已删除`);
       } catch (e) {
         this.$message.error('删除失败: ' + e.message);
+      }
+    },
+
+    // P3: 评分保存回调（更新本地 scoreMap）
+    onScoreSaved(studentId, scores) {
+      this.scoreMap = { ...this.scoreMap, [studentId]: scores };
+    },
+    // P3: 进入第 3 步后加载维度与已有评分
+    async loadScores() {
+      if (!this.batchId) return;
+      try {
+        const [dims, data] = await Promise.all([
+          API.dimensions.list(),
+          API.scores.get(this.batchId),
+        ]);
+        this.dimensions = dims.items || [];
+        this.scoreMap = data.scores || {};
+      } catch (e) {
+        console.warn('加载评分失败', e);
       }
     },
 
@@ -2782,6 +2927,10 @@ const BatchReportView = {
         // PR3: 恢复每学生展示图
         if (batch.student_showcase_photos && typeof batch.student_showcase_photos === 'object') {
           this.showcasePhotos = { ...batch.student_showcase_photos };
+        }
+        // P3: 恢复每学生过程图②
+        if (batch.student_process_images && typeof batch.student_process_images === 'object') {
+          this.processPhotos = { ...batch.student_process_images };
         }
 
         this.markAutosaveSaved();

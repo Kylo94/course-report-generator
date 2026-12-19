@@ -49,6 +49,7 @@ app.component('view-classes', ClassesView);
 app.component('view-teachers', TeachersView);
 app.component('view-courses', CourseLibraryView);
 app.component('view-templates', TemplateManagerView);
+app.component('score-panel', ScorePanel);
 app.component('view-batch', BatchReportView);
 app.component('view-settings', SettingsView);
 
