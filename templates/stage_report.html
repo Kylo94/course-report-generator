@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>阶段性课程学习报告</title>
+<style>
+  @page { size: A4; margin: 0; }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 0; font-family: "PingFang SC", "Microsoft YaHei", "Heiti SC", sans-serif; color: #1f2937; }
+  .page {
+    width: 210mm; height: 297mm; padding: 13mm 14mm;
+    margin: 0 auto; background: #fff; overflow: hidden;
+    display: flex; flex-direction: column;
+  }
+  h1 {
+    margin: 0 0 5mm; text-align: center; font-size: 20pt;
+    letter-spacing: 2px; color: #1e3a8a;
+  }
+  .meta {
+    display: flex; gap: 10mm; flex-wrap: wrap; font-size: 11pt;
+    margin-bottom: 5mm; padding: 3mm 4mm; background: #eff6ff;
+    border-radius: 2mm; border: 1px solid #dbeafe;
+  }
+  .meta b { color: #1e40af; }
+  table { width: 100%; border-collapse: collapse; font-size: 10.5pt; table-layout: fixed; }
+  th, td { border: 1px solid #94a3b8; padding: 2.4mm 3mm; vertical-align: middle; word-break: break-word; }
+  th { background: #dbeafe; color: #1e3a8a; font-weight: 700; text-align: left; }
+  .col-no { width: 14mm; text-align: center; }
+  .col-name { width: 58mm; }
+  .kp { display: inline-block; margin: 0 1.5mm 1mm 0; padding: 0.6mm 2mm; background: #f1f5f9; border-radius: 1.5mm; font-size: 9.5pt; }
+  .section-title {
+    margin: 6mm 0 2mm; font-size: 12pt; font-weight: 700;
+    color: #1e3a8a; border-left: 3px solid #2563eb; padding-left: 2mm;
+  }
+  .evaluation {
+    min-height: 32mm; padding: 3mm 4mm; border: 1px solid #94a3b8;
+    font-size: 10.5pt; line-height: 1.75; white-space: pre-wrap;
+  }
+  .feedback {
+    flex: 1; margin-top: 6mm; padding: 3mm 4mm;
+    border: 1px dashed #64748b; background: #f8fafc;
+    display: flex; flex-direction: column;
+  }
+  .feedback-title { font-size: 12pt; font-weight: 700; color: #334155; margin-bottom: 3mm; }
+  .feedback-line { font-size: 10.5pt; line-height: 2.2; color: #475569; }
+  .blank { display: inline-block; border-bottom: 1px solid #64748b; width: 120mm; vertical-align: -1mm; }
+  .compact table { font-size: 9.5pt; }
+  .compact th, .compact td { padding: 1.6mm 2.5mm; }
+  .compact .kp { font-size: 9pt; padding: 0.4mm 1.5mm; }
+  .compact .evaluation { min-height: 26mm; font-size: 10pt; }
+  .compact .section-title { margin-top: 4mm; }
+</style>
+</head>
+<body>
+<div class="page {{ compact }}">
+  <h1>阶段性课程学习报告</h1>
+  <div class="meta">
+    <span>班级：<b>{{ class_name }}</b></span>
+    <span>学生：<b>{{ student_name }}</b></span>
+    <span>阶段：<b>{{ period_label or '本阶段' }}</b></span>
+    <span>共 <b>{{ lessons|length }}</b> 节课</span>
+  </div>
+
+  <table>
+    <thead>
+      <tr>
+        <th class="col-no">课次</th>
+        <th class="col-name">课程名称</th>
+        <th>本节掌握知识点</th>
+      </tr>
+    </thead>
+    <tbody>
+    {% for lesson in lessons %}
+      <tr>
+        <td class="col-no">{{ loop.index }}</td>
+        <td>{{ lesson.lesson_name }}</td>
+        <td>
+          {% for kp in lesson.knowledge_points %}<span class="kp">{{ kp }}</span>{% endfor %}
+        </td>
+      </tr>
+    {% else %}
+      <tr>
+        <td class="col-no">—</td>
+        <td colspan="2">暂无课程记录</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+
+  <div class="section-title">阶段性教师评价</div>
+  <div class="evaluation">{{ evaluation }}</div>
+
+  <div class="feedback">
+    <div class="feedback-title">家长反馈（请家长填写后交给老师）</div>
+    <div class="feedback-line">您最满意孩子的一点：<span class="blank"></span></div>
+    <div class="feedback-line">您希望老师加强的方面：<span class="blank"></span></div>
+    <div class="feedback-line">其他想对老师说的话：<span class="blank"></span></div>
+  </div>
+</div>
+</body>
+</html>

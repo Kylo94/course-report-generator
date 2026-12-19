@@ -362,6 +362,37 @@ const API = {
   },
 
   // =====================
+  // P5: 阶段性课程报告
+  // =====================
+  stageReports: {
+    list(classId = null, studentId = null) {
+      const q = new URLSearchParams();
+      if (classId) q.set('class_id', classId);
+      if (studentId) q.set('student_id', studentId);
+      const qs = q.toString();
+      return API.get('/api/stage-reports' + (qs ? '?' + qs : ''));
+    },
+    get(id) { return API.get(`/api/stage-reports/${id}`); },
+    generate(payload) { return API.post('/api/stage-reports/generate', payload); },
+    update(id, data) { return API.patch(`/api/stage-reports/${id}`, data); },
+    regenerate(id) { return API.post(`/api/stage-reports/${id}/regenerate-evaluation`, {}); },
+    exportOne(id, body = {}) { return API.post(`/api/stage-reports/${id}/export`, body); },
+    exportClass(classId, reportIds = null) {
+      const body = { class_id: classId };
+      if (reportIds && reportIds.length) body.report_ids = reportIds;
+      return API.post('/api/stage-reports/export-class', body);
+    },
+    preview(id) {
+      return fetch(API.baseURL + `/api/stage-reports/${id}/preview`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
+      }).then(r => {
+        if (!r.ok) throw new Error('预览生成失败: HTTP ' + r.status);
+        return r.text();
+      });
+    },
+  },
+
+  // =====================
   // P4: 导出预设
   // =====================
   exportPresets: {

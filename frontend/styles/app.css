@@ -1414,3 +1414,21 @@ body {
   font-size: 12px;
   line-height: 1.9;
 }
+
+/* ==================== P5 阶段性课程报告 ==================== */
+.stage-report-row {
+  padding: 14px 0;
+  border-bottom: 1px solid #ebeef5;
+}
+.stage-report-row:last-child { border-bottom: none; }
+.stage-row-head {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 12px; flex-wrap: wrap; margin-bottom: 8px;
+}
+.stage-lessons {
+  display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px;
+}
+.stage-lesson-chip {
+  font-size: 12px; color: #475569; background: #f1f5f9;
+  border: 1px solid #e2e8f0; border-radius: 12px; padding: 2px 8px;
+}
