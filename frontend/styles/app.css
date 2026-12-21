@@ -1089,6 +1089,7 @@ body {
 .workbench-teacher-bar {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 12px;
   padding: 12px 16px;
   margin-bottom: 24px;

@@ -42,6 +42,7 @@ class SettingsUpdate(BaseModel):
     export_formats: list[str] | None = None
     app_mode: Literal["personal", "campus"] | None = None
     current_teacher_id: int | None = None
+    generation_methods: list[str] | None = None
     log_retention_days: int | None = Field(default=None, ge=1, le=365)
     log_auto_clean: bool | None = None
 
@@ -82,6 +83,21 @@ class SettingsUpdate(BaseModel):
             raise ValueError("至少选择一种导出格式")
         # 去重并保持顺序
         return list(dict.fromkeys(value))
+
+    @field_validator("generation_methods")
+    @classmethod
+    def _check_generation_methods(cls, value: list[str] | None) -> list[str] | None:
+        if value is None:
+            return None
+        allowed = {"manual", "text", "course", "git"}
+        unknown = set(value) - allowed
+        if unknown:
+            raise ValueError(f"不支持的生成方式: {', '.join(sorted(unknown))}")
+        # manual 为默认保底方式，不可取消
+        cleaned = list(dict.fromkeys(value))
+        if "manual" not in cleaned:
+            cleaned.insert(0, "manual")
+        return cleaned
 
     @field_validator("llm_temperature")
     @classmethod

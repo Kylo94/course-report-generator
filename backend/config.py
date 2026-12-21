@@ -76,6 +76,8 @@ class AppMeta(BaseModel):
     # v2 改造（P0）：运行模式（安装时选定）/ 当前教师（弱隔离，无登录）
     app_mode: str = "personal"
     current_teacher_id: int | None = None
+    # 报告工作台第 1 步可用的内容来源；manual 为默认且不可取消。
+    generation_methods: list[str] = ["manual"]
 
 
 class DatabaseConfig(BaseModel):
@@ -510,6 +512,15 @@ def apply_user_settings(settings: Settings, user_data: dict[str, Any]) -> None:
         settings.app.app_mode = user_data["app_mode"]
     if "current_teacher_id" in user_data:
         settings.app.current_teacher_id = user_data["current_teacher_id"]
+    if "generation_methods" in user_data:
+        methods = user_data["generation_methods"]
+        if isinstance(methods, list):
+            allowed = {"manual", "text", "course", "git"}
+            cleaned = [m for m in methods if isinstance(m, str) and m in allowed]
+            # manual 是保底来源，任何情况下都不能被取消
+            if "manual" not in cleaned:
+                cleaned.insert(0, "manual")
+            settings.app.generation_methods = list(dict.fromkeys(cleaned))
     if "log_retention_days" in user_data:
         try:
             settings.log_retention_days = max(1, min(365, int(user_data["log_retention_days"])))
@@ -540,6 +551,7 @@ def _collect_user_data(settings: Settings) -> dict[str, Any]:
         "auto_save_interval_seconds": settings.draft.auto_save_interval_seconds,
         "app_mode": settings.app.app_mode,
         "current_teacher_id": settings.app.current_teacher_id,
+        "generation_methods": list(settings.app.generation_methods),
         "log_retention_days": settings.log_retention_days,
         "log_auto_clean": settings.log_auto_clean,
         "llm_provider": settings.llm.provider,

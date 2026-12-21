@@ -15,6 +15,15 @@ const BatchReportView = {
             <el-option v-for="t in teacherList" :key="t.id" :label="t.name" :value="t.id" />
           </el-select>
           <span class="workbench-teacher-hint">只显示该教师的班级，切换后即时刷新</span>
+          <span class="workbench-teacher-label" style="margin-left:14px;">生成方式</span>
+          <el-checkbox-group :model-value="enabledGenerationMethods" size="small"
+            @change="onGenerationMethodsChange">
+            <el-checkbox label="manual" disabled>手动目录</el-checkbox>
+            <el-checkbox label="text">手动填写</el-checkbox>
+            <el-checkbox label="course">课程库</el-checkbox>
+            <el-checkbox label="git">Git 分析（高级）</el-checkbox>
+          </el-checkbox-group>
+          <span class="workbench-teacher-hint">勾选后，第 1 步才会显示对应来源</span>
         </div>
         <div class="class-select-hero">
           <h2>选择班级，开始生成报告</h2>
@@ -38,7 +47,7 @@ const BatchReportView = {
             <div class="class-card-enter-row">
               <span class="class-card-enter">开始生成 →</span>
               <span class="class-card-actions">
-                <el-button v-if="c.repo_path && c.branch" link type="primary" size="small"
+                <el-button v-if="isModeEnabled('git') && c.repo_path && c.branch" link type="primary" size="small"
                   :loading="startingGitClassId === c.id" @click.stop="startFromGit(c.id)">分析最新提交</el-button>
                 <el-button v-if="classSummaries[c.id] && classSummaries[c.id].batchId" link size="small"
                   @click.stop="openClassDraft(classSummaries[c.id].batchId)">
@@ -113,26 +122,26 @@ const BatchReportView = {
           <el-card v-if="workflowStep === 1" class="section-card workflow-step-card">
             <template #header>第 1 步 · 选择本节课内容的来源</template>
             <div class="workflow-mode-grid">
-              <div class="workflow-mode-card" :class="{ 'is-active': dataSourceMode === 'manual' }"
-                @click="chooseManualMode">
+              <div v-if="isModeEnabled('manual')" class="workflow-mode-card"
+                :class="{ 'is-active': dataSourceMode === 'manual' }" @click="chooseManualMode">
                 <div class="mode-icon">📂</div>
                 <div class="mode-name">手动选择目录</div>
                 <div class="mode-desc">浏览并选择课程项目文件夹，适合本地已有代码。</div>
               </div>
-              <div class="workflow-mode-card" :class="{ 'is-active': dataSourceMode === 'git' }"
-                @click="chooseGitMode">
+              <div v-if="isModeEnabled('git')" class="workflow-mode-card"
+                :class="{ 'is-active': dataSourceMode === 'git' }" @click="chooseGitMode">
                 <div class="mode-icon">🌿</div>
                 <div class="mode-name">Git 分析（推荐）</div>
                 <div class="mode-desc">按班级绑定分支分析最近提交，生成课程目标并识别课程名、日期与目录。</div>
               </div>
-              <div class="workflow-mode-card" :class="{ 'is-active': dataSourceMode === 'text' }"
-                @click="chooseTextMode">
+              <div v-if="isModeEnabled('text')" class="workflow-mode-card"
+                :class="{ 'is-active': dataSourceMode === 'text' }" @click="chooseTextMode">
                 <div class="mode-icon">✍️</div>
                 <div class="mode-name">手动填写内容（无代码）</div>
-                <div class="mode-desc">适合机器人编程等课程：不用选目录，直接填写课程描述与知识点。</div>
+                <div class="mode-desc">适合没有代码文件的课程：不用选目录，直接填写课程描述与知识点。</div>
               </div>
-              <div class="workflow-mode-card" :class="{ 'is-active': dataSourceMode === 'course' }"
-                @click="chooseCourseMode">
+              <div v-if="isModeEnabled('course')" class="workflow-mode-card"
+                :class="{ 'is-active': dataSourceMode === 'course' }" @click="chooseCourseMode">
                 <div class="mode-icon">📚</div>
                 <div class="mode-name">课程库（P3）</div>
                 <div class="mode-desc">从课程库选一节课，自动带入知识点与两张默认图。</div>
@@ -165,7 +174,8 @@ const BatchReportView = {
               </div>
             </div>
             <div v-if="dataSourceMode === 'manual'" class="workflow-folder-row">
-              <el-input v-model="config.project_folder" placeholder="输入本课项目文件夹路径" size="default" />
+              <el-input v-model="config.project_folder" placeholder="输入本课项目文件夹路径" size="default"
+                @change="onProjectFolderInput" />
               <el-button @click="openDirBrowser">📂 浏览</el-button>
             </div>
             <div v-if="dataSourceMode === 'text'" class="workflow-text-source">
@@ -206,7 +216,13 @@ const BatchReportView = {
             </div>
 
             <div class="workflow-inline-panel">
-              <div class="workflow-inline-title">📷 本课截图（运行 / 代码 / 作业 / 其他）</div>
+              <div class="workflow-inline-title">
+                📷 本课截图（运行 / 代码 / 作业 / 其他）
+                <el-button link type="primary" size="small" style="margin-left:10px;"
+                  :disabled="!config.project_folder" @click="_autoUploadScreenshots(config.project_folder, true)">
+                  从项目 截图/ 重新扫描
+                </el-button>
+              </div>
               <div class="workflow-hint" style="margin-bottom:10px;">
                 截图属于本课内容来源：运行截图可作为展示素材，代码 / 作业截图可帮助 AI 跳过重复读取。
               </div>
@@ -1029,6 +1045,9 @@ const BatchReportView = {
       classList: [],
       classSummaries: {},
       teacherList: [],
+      // 教师栏勾选的内容来源；manual 为默认保底且不可取消
+      enabledGenerationMethods: ['manual'],
+      _lastScannedFolder: '',
       startingGitClassId: null,
       templateList: [],
       recentTemplateIds: [],  // 最近使用的课程模板 ID（最近在前）
@@ -1359,6 +1378,32 @@ const BatchReportView = {
       }
     },
 
+    /** 教师栏勾选的生成方式：manual 永远可用 */
+    isModeEnabled(mode) {
+      return mode === 'manual' || this.enabledGenerationMethods.includes(mode);
+    },
+
+    /** 教师栏勾选变更后持久化，并确保当前来源仍然可用 */
+    async onGenerationMethodsChange(val) {
+      const methods = Array.isArray(val) ? val.slice() : [];
+      if (!methods.includes('manual')) methods.unshift('manual');
+      this.enabledGenerationMethods = [...new Set(methods)];
+      if (!this.isModeEnabled(this.dataSourceMode)) {
+        this.dataSourceMode = 'manual';
+      }
+      try {
+        await API.settings.save({ generation_methods: this.enabledGenerationMethods });
+      } catch (e) {
+        this.$message.error('保存生成方式失败: ' + e.message);
+      }
+    },
+
+    /** 手输项目目录后同样扫描 截图/ 文件夹 */
+    onProjectFolderInput() {
+      this._autoFillCourseName(this.config.project_folder);
+      this._autoUploadScreenshots(this.config.project_folder);
+    },
+
     async loadClassSummaries() {
       const map = {};
       await Promise.all(this.classList.map(async c => {
@@ -1410,6 +1455,13 @@ const BatchReportView = {
         this.templateList = templates;
         this.recentTemplateIds = Array.isArray(settings.recent_template_ids)
           ? settings.recent_template_ids : [];
+        if (Array.isArray(settings.generation_methods)) {
+          const allowed = ['manual', 'text', 'course', 'git'];
+          const methods = settings.generation_methods.filter(m => allowed.includes(m));
+          if (!methods.includes('manual')) methods.unshift('manual');
+          this.enabledGenerationMethods = [...new Set(methods)];
+          if (!this.isModeEnabled(this.dataSourceMode)) this.dataSourceMode = 'manual';
+        }
       } catch (e) {
         console.error('加载模板列表失败:', e);
       }
@@ -2236,20 +2288,29 @@ const BatchReportView = {
       }
     },
 
-    async _autoUploadScreenshots(folderPath) {
+    async _autoUploadScreenshots(folderPath, force = false) {
       if (!folderPath) return;
+      if (!force && folderPath === this._lastScannedFolder) return;
       try {
         const result = await API.projects.scanScreenshots({ folder: folderPath, class_id: this.config.class_id });
+        this._lastScannedFolder = folderPath;
         // 从 截图/ 目录扫描：{ run_screenshots, code_screenshots, homework_screenshots, other_screenshots }
-        // 分别存储到数组中（不再合并成一个列表）
-        this.config.run_screenshots = (result.run_screenshots || []).map(s => s.url);
-        this.config.code_screenshots = (result.code_screenshots || []).map(s => s.url);
-        this.config.homework_screenshots = (result.homework_screenshots || []).map(s => s.url);
-        this.config.screenshot_paths = (result.other_screenshots || []).map(s => s.url);
-
-        const totalShots = this.config.run_screenshots.length + this.config.code_screenshots.length + this.config.homework_screenshots.length + this.config.screenshot_paths.length;
+        const found = {
+          run: (result.run_screenshots || []).map(s => s.url),
+          code: (result.code_screenshots || []).map(s => s.url),
+          homework: (result.homework_screenshots || []).map(s => s.url),
+          other: (result.other_screenshots || []).map(s => s.url),
+        };
+        const totalShots = found.run.length + found.code.length + found.homework.length + found.other.length;
+        // 只有扫描到图片才替换，避免扫描失败时清空用户已手工上传的截图
         if (totalShots > 0) {
-          this.$message.success(`已扫描到 ${totalShots} 张截图（运行/效果 ${this.config.run_screenshots.length} / 代码 ${this.config.code_screenshots.length} / 作业 ${this.config.homework_screenshots.length} / 其他 ${this.config.screenshot_paths.length}）`);
+          this.config.run_screenshots = found.run;
+          this.config.code_screenshots = found.code;
+          this.config.homework_screenshots = found.homework;
+          this.config.screenshot_paths = found.other;
+          this.$message.success(`已扫描到 ${totalShots} 张截图（运行/效果 ${found.run.length} / 代码 ${found.code.length} / 作业 ${found.homework.length} / 其他 ${found.other.length}）`);
+        } else if (force) {
+          this.$message.warning('项目 截图/ 文件夹中没有找到图片');
         }
       } catch (e) {
         console.debug('自动上传截图扫描（可忽略）:', e.message);
@@ -3165,6 +3226,7 @@ const BatchReportView = {
           || (batch.ai_meta.code_analysis && batch.ai_meta.code_analysis.source_branch)
         ));
         this.dataSourceMode = hasBranchSource ? 'git' : (this.isNoCode ? 'text' : 'manual');
+        if (!this.isModeEnabled(this.dataSourceMode)) this.dataSourceMode = 'manual';
         this.courseDateManuallyEdited = true;
         this.courseAutoIdentified = !!String(this.config.course_topic || '').trim();
         this.config.template_id = batch.template_id || 'minimal';

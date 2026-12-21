@@ -152,6 +152,21 @@ class TestUserSettings:
         assert s.llm.thinking_enabled is True
         assert s.llm.temperature["evaluation"] == 0.7
 
+    def test_generation_methods_force_manual(self) -> None:
+        s = Settings()
+        assert s.app.generation_methods == ["manual"]
+
+        config_module.apply_user_settings(s, {"generation_methods": ["git", "course", "git"]})
+        assert s.app.generation_methods == ["manual", "git", "course"]
+
+        config_module.apply_user_settings(s, {"generation_methods": []})
+        assert s.app.generation_methods == ["manual"]
+
+        from backend.api.settings import SettingsUpdate
+
+        parsed = SettingsUpdate(generation_methods=["git"])
+        assert parsed.generation_methods == ["manual", "git"]
+
     def test_update_saves_api_key_encrypted(
         self, monkeypatch: pytest.MonkeyPatch, tmp_dir: Path
     ) -> None:
