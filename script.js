@@ -10,7 +10,7 @@ const SITE_CONFIG = {
       ext: "zip",
       icon: "windows",
       desc: "适合 64 位 Windows 10 / 11。",
-      detail: "课程报告生成工具.exe + browser/",
+      detail: "课报工坊.exe + browser/",
     },
     {
       id: "macos-x64",
@@ -20,7 +20,7 @@ const SITE_CONFIG = {
       ext: "dmg",
       icon: "mac",
       desc: "适合 Intel 芯片的 Mac。",
-      detail: "课程报告生成工具.app",
+      detail: "课报工坊.app",
     },
     {
       id: "macos-arm64",
@@ -30,7 +30,7 @@ const SITE_CONFIG = {
       ext: "dmg",
       icon: "mac",
       desc: "适合 M1 / M2 / M3 及更新机型。",
-      detail: "课程报告生成工具.app",
+      detail: "课报工坊.app",
     },
     {
       id: "linux-x64",
