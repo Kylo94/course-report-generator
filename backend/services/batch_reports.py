@@ -209,6 +209,8 @@ def to_read_dict(record: BatchReport) -> dict[str, Any]:
         "teacher_observation": record.teacher_observation or "",
         "observations": _load_json(record.observations, {}),
         "ai_meta": _load_json(record.ai_meta, {}),
+        # 模板驱动生成：generation.items 对应的字段值
+        "generated_fields": _load_json(getattr(record, "generated_fields", None), {}),
         # PR3: 每学生展示图 dict（sid → url）
         "student_showcase_photos": _load_json(record.student_showcase_photos, {}) or {},
         # P3: 默认图 + 每学生覆盖图

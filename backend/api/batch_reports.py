@@ -384,6 +384,8 @@ async def update_batch_report(
         update_dict["teacher_observation"] = data.teacher_observation
     if data.observations is not None:
         update_dict["observations"] = _to_json(data.observations)
+    if data.generated_fields is not None:
+        update_dict["generated_fields"] = _to_json(data.generated_fields)
     if data.template_id is not None:
         update_dict["template_id"] = data.template_id
     # P3/P4: 图片字段允许显式传 null 清除（用 model_fields_set 区分「未传」与「传 null」）
@@ -512,7 +514,7 @@ async def preview_batch_report(
     # 因此传入的 dict/list 需要先序列化。
     overrides = body.get("overrides") or {}
     if overrides:
-        json_fields = {"knowledge_points", "content_items", "homework", "vocabulary", "evaluations", "observations"}
+        json_fields = {"knowledge_points", "content_items", "homework", "vocabulary", "evaluations", "observations", "generated_fields"}
         for key, value in overrides.items():
             if hasattr(batch, key):
                 if key in json_fields and isinstance(value, (dict, list)):

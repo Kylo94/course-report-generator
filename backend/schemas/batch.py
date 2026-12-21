@@ -85,6 +85,7 @@ class BatchReportRead(BaseModel):
     teacher_observation: str = ""
     observations: dict = Field(default_factory=dict)
     ai_meta: dict = Field(default_factory=dict)
+    generated_fields: dict = Field(default_factory=dict)
     # PR3: 每学生展示图
     student_showcase_photos: dict = Field(default_factory=dict)
     # P3: 课程库默认图 + 每学生覆盖图
@@ -112,6 +113,7 @@ class BatchReportUpdate(BaseModel):
     vocabulary: dict | None = None
     teacher_observation: str | None = None
     observations: dict | None = None
+    generated_fields: dict | None = None  # 模板驱动生成的字段
     template_id: str | None = None
     # P3/P4: 作品图① / 过程图②（默认图 + 每学生覆盖；传 null 可清除默认图）
     works_image: str | None = None

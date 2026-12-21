@@ -69,7 +69,7 @@ const BatchReportView = {
             <div class="workflow-top">
               <div>
                 <div class="workflow-title">📝 报告生成向导 — {{ className }}</div>
-                <div class="workflow-subtitle">按 4 步完成：内容来源 → 预览生成 → 检查修改 → 选择导出</div>
+                <div class="workflow-subtitle">按 4 步完成：添加课程内容 → 选择模板 → 检查内容 → 确认导出</div>
               </div>
               <div class="workflow-exit">
                 <el-button size="small" @click="backToClassList">← 返回班级列表</el-button>
@@ -77,10 +77,10 @@ const BatchReportView = {
               </div>
             </div>
             <el-steps :active="workflowStep" finish-status="success" align-center style="margin-top:14px;">
-              <el-step title="1. 内容来源" description="选目录 / Git 分析 / 手填内容" />
-              <el-step title="2. 预览生成" description="日期 / 知识点 / 学生" />
-              <el-step title="3. 检查修改" description="编辑共享与评价" />
-              <el-step title="4. 选择导出" description="勾选并导出" />
+              <el-step title="1. 添加课程内容" description="选择或填写本节课内容" />
+              <el-step title="2. 选择模板" description="模板 / 日期 / 教师观察 / 学生" />
+              <el-step title="3. 检查内容" description="生成内容与图片" />
+              <el-step title="4. 确认导出" description="目录 / 人员 / 类型" />
             </el-steps>
             <div v-if="bindingInfo" class="workflow-status-strip" :class="branchMismatch || bindingWarning ? 'is-warning' : 'is-ok'">
               <span class="workflow-status-dot"></span>
@@ -120,30 +120,77 @@ const BatchReportView = {
 
           <!-- 第 1 步：数据来源 -->
           <el-card v-if="workflowStep === 1" class="section-card workflow-step-card">
-            <template #header>第 1 步 · 选择本节课内容的来源</template>
+            <template #header>第 1 步 · 添加或选择本节课课程内容</template>
+            <div class="workflow-hint" style="margin-bottom:10px;">
+              本步只需选择一种方式，把本节课的内容准备好即可；模板、图片与导出在后面几步处理。
+            </div>
             <div class="workflow-mode-grid">
               <div v-if="isModeEnabled('manual')" class="workflow-mode-card"
                 :class="{ 'is-active': dataSourceMode === 'manual' }" @click="chooseManualMode">
+                <el-popover placement="top-start" :width="290" trigger="click" popper-class="mode-help-popper">
+                  <template #reference>
+                    <span class="mode-help" title="使用说明" @click.stop>?</span>
+                  </template>
+                  <div class="mode-help-body" @click.stop>
+                    <b>手动选择目录</b>
+                    <ol><li>点「浏览」选择课程项目文件夹，或直接粘贴路径。</li>
+                      <li>系统自动取末级目录名作为课程名。</li>
+                      <li>如需识别报告图片，在文件夹里建 <code>截图/</code> 子目录，图片按文件名归入运行 / 代码 / 作业 / 其他；到第 3 步核对。</li></ol>
+                  </div>
+                </el-popover>
                 <div class="mode-icon">📂</div>
                 <div class="mode-name">手动选择目录</div>
                 <div class="mode-desc">浏览并选择课程项目文件夹，适合本地已有代码。</div>
               </div>
               <div v-if="isModeEnabled('git')" class="workflow-mode-card"
                 :class="{ 'is-active': dataSourceMode === 'git' }" @click="chooseGitMode">
+                <el-popover placement="top-start" :width="290" trigger="click" popper-class="mode-help-popper">
+                  <template #reference>
+                    <span class="mode-help" title="使用说明" @click.stop>?</span>
+                  </template>
+                  <div class="mode-help-body" @click.stop>
+                    <b>Git 分析（高级）</b>
+                    <ol><li>先在「班级管理」给班级绑定课程仓库与分支。</li>
+                      <li>回到本页点「从提交生成目标」，分析最近提交。</li>
+                      <li>确认推断出的课程名、日期与目录后进入第 2 步。</li></ol>
+                  </div>
+                </el-popover>
                 <div class="mode-icon">🌿</div>
-                <div class="mode-name">Git 分析（推荐）</div>
-                <div class="mode-desc">按班级绑定分支分析最近提交，生成课程目标并识别课程名、日期与目录。</div>
+                <div class="mode-name">Git 分析（高级）</div>
+                <div class="mode-desc">按班级绑定分支分析最近提交，推断课程目录、课程名与日期。</div>
               </div>
               <div v-if="isModeEnabled('text')" class="workflow-mode-card"
                 :class="{ 'is-active': dataSourceMode === 'text' }" @click="chooseTextMode">
+                <el-popover placement="top-start" :width="290" trigger="click" popper-class="mode-help-popper">
+                  <template #reference>
+                    <span class="mode-help" title="使用说明" @click.stop>?</span>
+                  </template>
+                  <div class="mode-help-body" @click.stop>
+                    <b>手动填写内容</b>
+                    <ol><li>选择此方式后，在下方「课程描述」里写清本节课内容、任务与目标。</li>
+                      <li>不需要项目文件夹或代码文件。</li>
+                      <li>AI 会基于这段描述生成报告内容；知识点可在第 2 步补充。</li></ol>
+                  </div>
+                </el-popover>
                 <div class="mode-icon">✍️</div>
                 <div class="mode-name">手动填写内容（无代码）</div>
-                <div class="mode-desc">适合没有代码文件的课程：不用选目录，直接填写课程描述与知识点。</div>
+                <div class="mode-desc">不用选目录，直接填写课程描述，适合纯图文课程。</div>
               </div>
               <div v-if="isModeEnabled('course')" class="workflow-mode-card"
                 :class="{ 'is-active': dataSourceMode === 'course' }" @click="chooseCourseMode">
+                <el-popover placement="top-start" :width="290" trigger="click" popper-class="mode-help-popper">
+                  <template #reference>
+                    <span class="mode-help" title="使用说明" @click.stop>?</span>
+                  </template>
+                  <div class="mode-help-body" @click.stop>
+                    <b>课程库</b>
+                    <ol><li>搜索课程名或知识点。</li>
+                      <li>点击结果选中课程，课程名与知识点自动带入。</li>
+                      <li>课程库只提供内容语料与默认图片，不会自动创建报告。</li></ol>
+                  </div>
+                </el-popover>
                 <div class="mode-icon">📚</div>
-                <div class="mode-name">课程库（P3）</div>
+                <div class="mode-name">课程库</div>
                 <div class="mode-desc">从课程库选一节课，自动带入知识点与两张默认图。</div>
               </div>
             </div>
@@ -215,106 +262,31 @@ const BatchReportView = {
               <div v-if="objectivesError" style="color:#f56c6c;font-size:12px;margin-top:6px;">{{ objectivesError }}</div>
             </div>
 
-            <div class="workflow-inline-panel">
-              <div class="workflow-inline-title">
-                📷 本课截图（运行 / 代码 / 作业 / 其他）
-                <el-button link type="primary" size="small" style="margin-left:10px;"
-                  :disabled="!config.project_folder" @click="_autoUploadScreenshots(config.project_folder, true)">
-                  从项目 截图/ 重新扫描
-                </el-button>
-              </div>
-              <div class="workflow-hint" style="margin-bottom:10px;">
-                截图属于本课内容来源：运行截图可作为展示素材，代码 / 作业截图可帮助 AI 跳过重复读取。
-              </div>
-
-              <el-radio-group v-model="screenshotCategory" size="small" class="shot-category-tabs">
-                <el-radio-button value="run">🚀 运行/效果</el-radio-button>
-                <el-radio-button value="code">💻 代码</el-radio-button>
-                <el-radio-button value="homework">📝 作业</el-radio-button>
-                <el-radio-button value="general">🖼️ 其他</el-radio-button>
-              </el-radio-group>
-
-              <el-upload :http-request="handleScreenshotUpload" list-type="picture-card"
-                class="shot-upload" :show-file-list="false" accept="image/jpeg,image/png,image/webp"
-                :disabled="screenshotUploading">
-                <el-icon><Plus /></el-icon>
-              </el-upload>
-
-              <div v-if="screenshotCategory === 'run'" class="screenshot-grid">
-                <div v-for="(s, i) in config.run_screenshots" :key="'run-'+i" class="screenshot-item">
-                  <img :src="s" alt="运行截图">
-                  <el-button class="delete-btn" size="small" circle type="danger"
-                    @click="removeScreenshot('run', i)">
-                    <el-icon><Close /></el-icon>
-                  </el-button>
-                </div>
-                <div v-if="config.run_screenshots.length === 0" class="empty-category">暂无运行截图</div>
-              </div>
-
-              <div v-if="screenshotCategory === 'code'" class="screenshot-grid">
-                <div v-for="(s, i) in config.code_screenshots" :key="'code-'+i" class="screenshot-item">
-                  <img :src="s" alt="代码截图">
-                  <el-button class="delete-btn" size="small" circle type="danger"
-                    @click="removeScreenshot('code', i)">
-                    <el-icon><Close /></el-icon>
-                  </el-button>
-                </div>
-                <div v-if="config.code_screenshots.length === 0" class="empty-category">暂无代码截图</div>
-              </div>
-
-              <div v-if="screenshotCategory === 'homework'" class="screenshot-grid">
-                <div v-for="(s, i) in config.homework_screenshots" :key="'hw-'+i" class="screenshot-item">
-                  <img :src="s" alt="作业截图">
-                  <el-button class="delete-btn" size="small" circle type="danger"
-                    @click="removeScreenshot('homework', i)">
-                    <el-icon><Close /></el-icon>
-                  </el-button>
-                </div>
-                <div v-if="config.homework_screenshots.length === 0" class="empty-category">暂无作业截图</div>
-              </div>
-
-              <div v-if="screenshotCategory === 'general'" class="screenshot-grid">
-                <div v-for="(s, i) in config.screenshot_paths" :key="'gen-'+i" class="screenshot-item">
-                  <img :src="s" alt="截图">
-                  <el-button class="delete-btn" size="small" circle type="danger"
-                    @click="removeScreenshot('general', i)">
-                    <el-icon><Close /></el-icon>
-                  </el-button>
-                </div>
-                <div v-if="config.screenshot_paths.length === 0" class="empty-category">暂无其他截图</div>
-              </div>
-            </div>
           </el-card>
 
           <!-- 第 2 步：简易内容预览 -->
           <el-card v-if="workflowStep === 2" class="section-card workflow-step-card">
-            <template #header>第 2 步 · 简易内容预览</template>
+            <template #header>第 2 步 · 选择模板并生成</template>
 
             <div class="workflow-inline-panel">
               <div class="workflow-inline-title">🎨 报告模板（决定生成哪些内容与版式）</div>
               <div class="workflow-hint" style="margin-bottom:10px;">
-                模板在生成前选定；更换模板后需要重新生成，内容才会按新模板的设定更新。
+                模板在生成前选定；图文、单词、作业等类型都由模板配置决定，工作台不再单独设置。更换模板后需重新生成。
               </div>
               <div v-if="currentClassName && currentClassPresetTemplate" class="tpl-preset-hint">
                 本班已设预设模板：<b>{{ currentClassPresetTemplateName }}</b>，生成报告时自动采用。
               </div>
-              <div v-if="recentCourseTemplates.length > 0" class="tpl-recent-block">
-                <div class="tpl-recent-label">最近使用</div>
-                <div class="tpl-recent-chips">
-                  <el-tag v-for="t in recentCourseTemplates" :key="t.id"
-                    :effect="config.template_id === t.id ? 'dark' : 'plain'"
-                    :type="config.template_id === t.id ? 'primary' : 'info'"
-                    class="tpl-recent-chip" @click="onTemplateSelected(t.id)">
-                    {{ t.name }}
-                  </el-tag>
-                </div>
+              <div class="template-picker-row">
+                <span class="template-picker-label">选择模板 <span style="color:#f56c6c;">*</span></span>
+                <el-select v-model="config.template_id" filterable placeholder="请选择课程模板"
+                  style="width:100%;max-width:360px;" @change="onTemplateChange">
+                  <el-option v-for="t in sortedCourseTemplates" :key="t.id" :label="t.name" :value="t.id">
+                    <span>{{ t.name }}</span>
+                    <span v-if="recentTemplateIds.includes(t.id)" style="float:right;color:#909399;font-size:12px;">最近使用</span>
+                  </el-option>
+                </el-select>
+                <el-button link type="primary" size="small" @click="Router.navigate('templates')">管理模板 →</el-button>
               </div>
-              <div class="tpl-recent-label" style="margin-top:8px;">全部课程模板</div>
-              <el-radio-group v-model="config.template_id" class="tpl-radio-group" @change="onTemplateChange">
-                <el-radio v-for="t in courseTemplateList" :key="t.id" :value="t.id" class="tpl-option">
-                  {{ t.name }}
-                </el-radio>
-              </el-radio-group>
               <div v-if="batchResults.length > 0" class="tpl-change-hint">
                 报告已按当前模板生成。更换模板后需重新生成报告，内容才会按新模板的设定更新。
               </div>
@@ -407,41 +379,16 @@ const BatchReportView = {
               </div>
             </div>
 
-            <el-collapse class="preview-more">
-              <el-collapse-item title="更多生成设置（教师观察 / 纯图文 / 作业题型）">
-                <el-form label-width="100px" size="small">
-                  <el-form-item label="教师观察">
-                    <el-input v-model="config.teacher_observation" type="textarea" :rows="2"
-                      maxlength="300" show-word-limit
-                      placeholder="输入对班级整体的课堂观察，AI 评价将参考此信息" style="width:100%" @blur="autoSaveShared" />
-                  </el-form-item>
-                  <el-form-item v-if="dataSourceMode !== 'text'">
-                    <div class="course-mode-options">
-                      <el-checkbox v-model="isNoCode">纯图文课程（无代码文件）</el-checkbox>
-                      <el-checkbox v-model="createVocabulary">生成单词知识点</el-checkbox>
-                    </div>
-                  </el-form-item>
-                  <el-form-item v-if="dataSourceMode === 'text'">
-                    <div class="workflow-hint">
-                      ✅ 本课已在第 1 步选择「手动填写内容」，纯图文模式已自动开启；课程描述在那里填写。
-                    </div>
-                  </el-form-item>
-                  <el-form-item v-if="isNoCode && dataSourceMode !== 'text'" label="课程描述">
-                    <el-input v-model="config.course_description" type="textarea" :rows="4"
-                      maxlength="2000" show-word-limit
-                      placeholder="详细描述本节课的内容、目标、知识点等，AI 将基于此生成报告" />
-                  </el-form-item>
-                  <el-form-item label="作业题型">
-                    <el-radio-group v-model="config.homework_type" size="small">
-                      <el-radio-button value="auto">🤖 自动</el-radio-button>
-                      <el-radio-button value="qa">❓ 问答题</el-radio-button>
-                      <el-radio-button value="fill">📝 填空题</el-radio-button>
-                      <el-radio-button value="fix">🔧 纠错题</el-radio-button>
-                    </el-radio-group>
-                  </el-form-item>
-                </el-form>
-              </el-collapse-item>
-            </el-collapse>
+            <div class="workflow-inline-panel teacher-observation-panel">
+              <div class="workflow-inline-title">👀 教师观察（影响本节课课程评价）</div>
+              <div class="workflow-hint" style="margin-bottom:10px;">
+                这里只填写教师主观观察，内容会进入每位学生的评价生成；图文、单词、作业类型由模板决定。
+              </div>
+              <el-input v-model="config.teacher_observation" type="textarea" :rows="3"
+                maxlength="500" show-word-limit
+                placeholder="例如：学生对循环结构掌握较好，但调试步骤还需要更多耐心；小组协作积极……"
+                @blur="autoSaveShared" />
+            </div>
 
             <div class="workflow-export-bar">
               <span>将为 <strong style="color:#409eff;">{{ selectedGenerateIds.length }}</strong> 名学生生成报告</span>
@@ -470,8 +417,133 @@ const BatchReportView = {
             </div>
           </el-card>
 
+          <!-- 第 3 步：报告图片来源（模板默认 + 文件夹识别 + 学生自定义） -->
+          <el-card v-if="workflowStep === 3" class="section-card workflow-step-card">
+            <template #header>
+              <span>🖼️ 报告图片（默认图 + 自定义图）</span>
+              <el-button link type="primary" size="small" style="float:right;"
+                :disabled="!config.project_folder" @click="_autoUploadScreenshots(config.project_folder, true)">
+                从项目 截图/ 重新扫描
+              </el-button>
+            </template>
+            <div class="workflow-hint" style="margin-bottom:12px;">
+              默认图有两点来源：① 第 2 步所选模板的默认图片；② 项目文件夹中 <code>截图/</code> 子目录的图片（高级用法，按文件名归入运行 / 代码 / 作业 / 其他）。
+              每位学生还可在下方「学生评价」卡片单独上传展示图与过程图，覆盖默认图。
+            </div>
+            <div class="image-source-row">
+              <div class="image-source-block">
+                <div class="image-source-title">① 模板默认图 · {{ currentTemplateName }}</div>
+                <div v-if="templateDefaultImages.length" class="screenshot-grid">
+                  <div v-for="img in templateDefaultImages" :key="img.url" class="screenshot-item">
+                    <img :src="img.url" :alt="img.label">
+                    <div class="screenshot-caption">{{ img.label }}</div>
+                  </div>
+                </div>
+                <div v-else class="workflow-hint">当前模板未配置默认图；模板中的图片位会使用下方识别到的截图。</div>
+              </div>
+              <div class="image-source-block">
+                <div class="image-source-title">② 文件夹识别 + 手动上传（高级）</div>
+                <el-radio-group v-model="screenshotCategory" size="small" class="shot-category-tabs">
+                  <el-radio-button value="run">🚀 运行/效果</el-radio-button>
+                  <el-radio-button value="code">💻 代码</el-radio-button>
+                  <el-radio-button value="homework">📝 作业</el-radio-button>
+                  <el-radio-button value="general">🖼️ 其他</el-radio-button>
+                </el-radio-group>
+                <el-upload :http-request="handleScreenshotUpload" list-type="picture-card"
+                  class="shot-upload" :show-file-list="false" accept="image/jpeg,image/png,image/webp"
+                  :disabled="screenshotUploading">
+                  <el-icon><Plus /></el-icon>
+                </el-upload>
+                <div v-if="screenshotCategory === 'run'" class="screenshot-grid">
+                  <div v-for="(img, i) in config.run_screenshots" :key="'run-'+i" class="screenshot-item">
+                    <img :src="img" alt="运行截图">
+                    <el-button class="delete-btn" size="small" circle type="danger" @click="removeScreenshot('run', i)">
+                      <el-icon><Close /></el-icon>
+                    </el-button>
+                  </div>
+                  <div v-if="config.run_screenshots.length === 0" class="empty-category">暂无运行截图</div>
+                </div>
+                <div v-if="screenshotCategory === 'code'" class="screenshot-grid">
+                  <div v-for="(img, i) in config.code_screenshots" :key="'code-'+i" class="screenshot-item">
+                    <img :src="img" alt="代码截图">
+                    <el-button class="delete-btn" size="small" circle type="danger" @click="removeScreenshot('code', i)">
+                      <el-icon><Close /></el-icon>
+                    </el-button>
+                  </div>
+                  <div v-if="config.code_screenshots.length === 0" class="empty-category">暂无代码截图</div>
+                </div>
+                <div v-if="screenshotCategory === 'homework'" class="screenshot-grid">
+                  <div v-for="(img, i) in config.homework_screenshots" :key="'hw-'+i" class="screenshot-item">
+                    <img :src="img" alt="作业截图">
+                    <el-button class="delete-btn" size="small" circle type="danger" @click="removeScreenshot('homework', i)">
+                      <el-icon><Close /></el-icon>
+                    </el-button>
+                  </div>
+                  <div v-if="config.homework_screenshots.length === 0" class="empty-category">暂无作业截图</div>
+                </div>
+                <div v-if="screenshotCategory === 'general'" class="screenshot-grid">
+                  <div v-for="(img, i) in config.screenshot_paths" :key="'gen-'+i" class="screenshot-item">
+                    <img :src="img" alt="截图">
+                    <el-button class="delete-btn" size="small" circle type="danger" @click="removeScreenshot('general', i)">
+                      <el-icon><Close /></el-icon>
+                    </el-button>
+                  </div>
+                  <div v-if="config.screenshot_paths.length === 0" class="empty-category">暂无其他截图</div>
+                </div>
+              </div>
+            </div>
+          </el-card>
+
+          <!-- 模板生成内容：按 template.generation.items 逐项检查 -->
+          <el-card v-if="workflowStep === 3 && isTemplateDriven" class="section-card workflow-step-card">
+            <template #header>
+              <span>📄 模板生成内容（{{ currentTemplateName }}）</span>
+              <span class="preview-hint" style="float:right;">可直接修改，改动会自动保存并用于导出</span>
+            </template>
+            <div v-for="item in templateContentItems" :key="item.key" class="generated-field">
+              <div class="generated-field-label">
+                {{ item.label || item.key }}
+                <el-tag size="small" type="info" effect="plain">第 {{ item.page }} 页</el-tag>
+              </div>
+
+              <div v-if="item.type === 'tags'" class="kp-tags">
+                <el-tag v-for="(v, i) in (sharedContent.generated_fields[item.key] || [])" :key="i"
+                  closable :disable-transitions="false" @close="removeGeneratedTag(item.key, i)">{{ v }}</el-tag>
+                <el-input v-if="generatedTagKey === item.key" v-model="generatedTagValue"
+                  class="kp-tag-input" size="small" maxlength="20"
+                  @keyup.enter="confirmGeneratedTag(item.key)" @blur="confirmGeneratedTag(item.key)" />
+                <el-button v-else size="small" @click="showGeneratedTagInput(item.key)">+ 添加</el-button>
+              </div>
+
+              <div v-else-if="item.type === 'cards'">
+                <div v-for="(card, i) in (sharedContent.generated_fields[item.key] || [])" :key="i" class="content-item">
+                  <div class="content-item-header">
+                    <el-input :value="card.kp" size="small" style="width:220px"
+                      @input="updateGeneratedCard(item.key, i, 'kp', $event)" />
+                    <el-button size="small" type="danger" link @click="removeGeneratedCard(item.key, i)">删除</el-button>
+                  </div>
+                  <el-input :value="card.text" type="textarea" :rows="3" @input="updateGeneratedCard(item.key, i, 'text', $event)" />
+                </div>
+                <el-button size="small" @click="addGeneratedCard(item.key)">+ 添加条目</el-button>
+              </div>
+
+              <div v-else-if="item.type === 'images'" class="workflow-hint">
+                图片位：{{ item.image_key || '默认图' }}，来源与替换见上方「报告图片」及每位学生的自定义图。
+              </div>
+              <div v-else-if="item.type === 'evaluation'" class="workflow-hint">
+                逐人检查与修改见下方「学生评价」。
+              </div>
+              <div v-else-if="['vocabulary', 'homework', 'table'].includes(item.type)">
+                <el-input :value="jsonText(sharedContent.generated_fields[item.key])" type="textarea" :rows="3"
+                  placeholder="结构化内容（JSON）" @blur="updateGeneratedJson(item.key, $event)" />
+              </div>
+              <el-input v-else :value="sharedContent.generated_fields[item.key] || ''" type="textarea" :rows="2"
+                @input="updateGeneratedField(item.key, $event)" />
+            </div>
+          </el-card>
+
           <!-- 知识点概括（AI 生成后显示，仅第 3 步） -->
-          <el-card v-if="workflowStep === 3 && sharedGenerated" class="section-card">
+          <el-card v-if="workflowStep === 3 && !isTemplateDriven && sharedGenerated" class="section-card">
             <template #header>
               <span>🎯 知识点概括（≤5条，每条≤15字）</span>
               <el-button size="small" type="warning" link style="float:right"
@@ -495,7 +567,7 @@ const BatchReportView = {
           </el-card>
 
           <!-- 能力提升（AI 生成后显示） -->
-          <el-card v-if="workflowStep === 3 && sharedGenerated" class="section-card">
+          <el-card v-if="workflowStep === 3 && !isTemplateDriven && sharedGenerated" class="section-card">
             <template #header>
               <span>💪 能力提升</span>
               <el-button size="small" type="warning" link style="float:right"
@@ -508,7 +580,7 @@ const BatchReportView = {
           </el-card>
 
           <!-- 内容概述（AI 生成后才显示） -->
-          <el-card v-if="workflowStep === 3 && sharedContent.content_items && sharedContent.content_items.length > 0" class="section-card">
+          <el-card v-if="workflowStep === 3 && !isTemplateDriven && sharedContent.content_items && sharedContent.content_items.length > 0" class="section-card">
             <template #header>
               <span>📝 内容概述</span>
               <el-button size="small" type="warning" link style="float:right"
@@ -527,7 +599,7 @@ const BatchReportView = {
           </el-card>
 
           <!-- 单词学习（AI 生成后显示） -->
-          <el-card v-if="workflowStep === 3 && sharedGenerated" class="section-card">
+          <el-card v-if="workflowStep === 3 && !isTemplateDriven && sharedGenerated" class="section-card">
             <template #header>
               <span>📖 单词学习</span>
               <el-button size="small" type="warning" link style="float:right"
@@ -552,7 +624,7 @@ const BatchReportView = {
           </el-card>
 
           <!-- 课后作业（AI 生成后显示） -->
-          <el-card v-if="workflowStep === 3 && sharedGenerated" class="section-card">
+          <el-card v-if="workflowStep === 3 && !isTemplateDriven && sharedGenerated" class="section-card">
             <template #header>
               <span>📚 课后作业</span>
               <el-button size="small" type="warning" link style="float:right"
@@ -560,20 +632,6 @@ const BatchReportView = {
                 {{ regeneratingFields['homework_vocab'] ? '生成中...' : '重新生成' }}
               </el-button>
             </template>
-            <!-- 题型选择（PR1：固定 1 题 + 题型可指定） -->
-            <el-form label-width="100px" size="small" style="margin-bottom:12px;">
-              <el-form-item label="作业题型">
-                <el-radio-group v-model="config.homework_type" size="small" @change="autoSaveShared">
-                  <el-radio-button value="auto">🤖 自动</el-radio-button>
-                  <el-radio-button value="qa">❓ 问答题</el-radio-button>
-                  <el-radio-button value="fill">📝 填空题</el-radio-button>
-                  <el-radio-button value="fix">🔧 纠错题</el-radio-button>
-                </el-radio-group>
-                <span style="margin-left:12px;color:#909399;font-size:12px;">
-                  AI 每次只生成 1 道题，提示为方向性思路提示（不直接给出答案）
-                </span>
-              </el-form-item>
-            </el-form>
             <!-- 多题模式（兼容老数据：questions 数组） -->
             <div v-if="sharedContent.homework.questions && sharedContent.homework.questions.length > 0">
               <div v-for="(q, qi) in sharedContent.homework.questions" :key="qi"
@@ -697,39 +755,16 @@ const BatchReportView = {
 
           </el-card>
 
-          <!-- 第 4 步：确认并导出（P4：日期登记 / 格式多选 / 预设 / 审查） -->
+          <!-- 第 4 步：确认导出目录 / 人员 / 类型 -->
           <el-card v-if="workflowStep === 4" class="section-card workflow-step-card">
-            <template #header>第 4 步 · 确认并导出</template>
-            <div class="workflow-hint">
-              导出前需登记上课日期，并通过展示图 / 过程图审查；按所选格式一次导出全部学生。
+            <template #header>第 4 步 · 确认导出</template>
+            <div class="workflow-hint" style="margin-bottom:12px;">
+              本步只需确认三件事：导出目录、导出人员、导出类型。课程日期与报告外观已在前两步确定。
             </div>
 
             <div class="export-settings-grid">
-              <div class="export-settings-field">
-                <div class="export-settings-label">上课日期 <span style="color:#f56c6c;">*</span></div>
-                <el-date-picker v-model="exportDate" type="date" value-format="YYYY-MM-DD"
-                  placeholder="选择上课日期" style="width:100%;" @change="onExportDateChanged" />
-              </div>
-              <div class="export-settings-field">
-                <div class="export-settings-label">导出格式 <span style="color:#f56c6c;">*</span></div>
-                <el-checkbox-group v-model="exportFormats" style="min-height:32px;display:flex;align-items:center;gap:14px;">
-                  <el-checkbox label="word">Word</el-checkbox>
-                  <el-checkbox label="pdf">PDF</el-checkbox>
-                  <el-checkbox label="long">长图</el-checkbox>
-                </el-checkbox-group>
-              </div>
               <div class="export-settings-field" style="grid-column:1 / -1;">
-                <div class="export-settings-label">报告外观（背景 / Logo）</div>
-                <div style="font-size:13px;color:#606266;line-height:1.6;">
-                  由第 2 步选定的模板决定，当前：<b style="color:#409eff;">{{ currentTemplateName }}</b>。
-                  要更换背景或 Logo，请返回第 2 步重选模板并重新生成；模板本身可在「模板管理」编辑。
-                </div>
-                <div style="font-size:12px;color:#909399;margin-top:4px;">
-                  <el-button link type="primary" size="small" @click="Router.navigate('templates')">管理模板 →</el-button>
-                </div>
-              </div>
-              <div class="export-settings-field" style="grid-column:1 / -1;">
-                <div class="export-settings-label">输出目录</div>
+                <div class="export-settings-label">导出目录</div>
                 <div style="display:flex;gap:8px;">
                   <el-input v-model="config.output_dir" placeholder="留空使用默认路径" size="default" style="flex:1" />
                   <el-button size="default" @click="browseOutputDir">📂 浏览</el-button>
@@ -739,30 +774,50 @@ const BatchReportView = {
                   <div class="sidebar-hint-row">导出会创建：<code>{{ outputSubdirHint }}</code></div>
                 </div>
               </div>
+
+              <div class="export-settings-field" style="grid-column:1 / -1;">
+                <div class="export-settings-label">
+                  导出人员（{{ exportableResults.length }}/{{ batchResults.length }} 人）
+                  <span style="margin-left:10px;">
+                    <el-checkbox v-model="selectAllExport" :indeterminate="exportIndeterminate"
+                      :disabled="batchResults.length === 0" @change="onSelectAllExport">全选</el-checkbox>
+                  </span>
+                </div>
+                <div class="generate-student-grid">
+                  <div v-for="r in batchResults" :key="r.student_id" class="generate-student-item">
+                    <el-checkbox v-model="exportChecked[r.student_id]" :disabled="!!r.error"
+                      @change="onExportCheckChange">
+                      {{ r.student_name }}
+                      <span v-if="r.error" style="color:#f56c6c;font-size:12px;">（生成失败）</span>
+                    </el-checkbox>
+                  </div>
+                  <div v-if="batchResults.length === 0" class="workflow-hint warn">
+                    还没有生成报告，请先回到第 2 步生成。
+                  </div>
+                </div>
+              </div>
+
+              <div class="export-settings-field" style="grid-column:1 / -1;">
+                <div class="export-settings-label">导出类型 <span style="color:#f56c6c;">*</span></div>
+                <el-checkbox-group v-model="exportFormats" style="min-height:32px;display:flex;align-items:center;gap:14px;">
+                  <el-checkbox label="word">Word</el-checkbox>
+                  <el-checkbox label="pdf">PDF</el-checkbox>
+                  <el-checkbox label="long">长图</el-checkbox>
+                </el-checkbox-group>
+              </div>
             </div>
 
-            <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px;">
+            <div style="display:flex;align-items:center;gap:10px;margin:10px 0;">
               <el-button size="small" :loading="checking" :disabled="!batchId" @click="runExportCheck">🔍 导出前检查</el-button>
               <el-tag v-if="exportCheckResult && exportCheckResult.ok" type="success" size="small" effect="plain">审查通过</el-tag>
               <el-tag v-else-if="exportCheckResult" type="danger" size="small" effect="plain">审查未通过</el-tag>
-              <span v-else style="color:#909399;font-size:12px;">审查图片与日期是否齐全</span>
+              <span v-else style="color:#909399;font-size:12px;">审查所选人员的图片与日期是否齐全</span>
             </div>
             <div v-if="exportIssues.length" class="export-issues">
               <div class="export-issues-title">⚠️ 以下问题会导致导出被拦截，请先补齐：</div>
               <div v-for="(issue, idx) in exportIssues" :key="idx" class="export-issue-row">• {{ issue.message }}</div>
             </div>
 
-            <div class="export-check-list">
-              <div v-for="r in batchResults" :key="r.student_id" class="export-check-row">
-                <span class="export-name">{{ r.student_name }}</span>
-                <el-tag v-if="r.error" type="danger" size="small" effect="plain">生成失败，本次跳过</el-tag>
-                <el-tag v-else-if="!r.evaluation" type="warning" size="small" effect="plain">评价待填写，仍可导出</el-tag>
-                <el-tag v-else type="success" size="small" effect="plain">已生成</el-tag>
-              </div>
-              <div v-if="batchResults.length === 0" class="workflow-hint warn">
-                还没有生成报告，请先回到第 2 步生成。
-              </div>
-            </div>
             <div class="workflow-export-bar">
               <span>将导出 <strong style="color:#409eff;">{{ exportableResults.length }}</strong> 份（{{ exportFormatLabel }}）；失败项自动跳过</span>
               <el-button type="primary" @click="exportReports"
@@ -985,6 +1040,7 @@ const BatchReportView = {
         content_items: [],
         vocabulary: { word: '', phonetic: '', meaning: '', example: '' },
         homework: { goal: '', hints: [], questions: [] },
+        generated_fields: {},
       },
       kpInputVisible: false,
       kpInputValue: '',
@@ -1053,6 +1109,11 @@ const BatchReportView = {
       recentTemplateIds: [],  // 最近使用的课程模板 ID（最近在前）
       screenshotUploading: false,
       screenshotCategory: 'code',
+      // 模板驱动生成的字段与标签（第 3 步检查）
+      templateItems: [],
+      generatedTagKey: '',
+      generatedTagValue: '',
+      batchDefaultImages: { works: '', process: '' },
       batchRunning: false,
       batchProgress: 0,
       batchProgressText: '',
@@ -1207,14 +1268,39 @@ const BatchReportView = {
     courseTemplateList() {
       return (this.templateList || []).filter(t => (t.category || 'course') !== 'stage');
     },
+    /** 最近使用的模板排在前面，配合下拉选择使用 */
+    sortedCourseTemplates() {
+      return [...this.courseTemplateList].sort((a, b) => {
+        const ai = this.recentTemplateIds.indexOf(a.id);
+        const bi = this.recentTemplateIds.indexOf(b.id);
+        return (ai < 0 ? 999 : ai) - (bi < 0 ? 999 : bi);
+      });
+    },
     canGenerate() {
       return !this.generateBlockReason;
     },
-    /** 第 2 步勾选生成且未失败的学生；导出范围以此为准，不再 repeat 勾选 */
-    exportableResults() {
-      return this.batchResults.filter(r => !r.error);
+    /** 模板驱动生成：存在 generation.items 生成的字段 */
+    isTemplateDriven() {
+      return Object.keys(this.sharedContent.generated_fields || {}).length > 0;
     },
-    /** 兼容旧代码：按生成结果推导，不再依赖导出勾选 */
+    /** 当前模板声明的生成项（用于第 3 步逐项检查） */
+    templateContentItems() {
+      return (this.templateItems || []).filter(i => i && i.key);
+    },
+    /** 默认图片：课程库默认图 / 已保存批次的默认图 */
+    templateDefaultImages() {
+      const out = [];
+      const lesson = this.selectedCourseLesson || {};
+      if (lesson.default_showcase_image) out.push({ label: '展示图', url: lesson.default_showcase_image });
+      if (lesson.default_process_image) out.push({ label: '过程图', url: lesson.default_process_image });
+      if (!out.length && this.batchDefaultImages.works) out.push({ label: '展示图', url: this.batchDefaultImages.works });
+      if (!out.length && this.batchDefaultImages.process) out.push({ label: '过程图', url: this.batchDefaultImages.process });
+      return out;
+    },
+    /** 第 4 步勾选导出的人员（默认全选，失败项自动跳过） */
+    exportableResults() {
+      return this.batchResults.filter(r => !r.error && this.exportChecked[r.student_id] !== false);
+    },
     selectedExportIds() {
       return this.exportableResults.map(r => r.student_id);
     },
@@ -1272,7 +1358,7 @@ const BatchReportView = {
       return this.workflowStep < 4 && !this.nextStepDisabledReason;
     },
     nextStepLabel() {
-      return ['', '预览并生成', '检查修改', '选择导出'][this.workflowStep] || '';
+      return ['', '选择模板', '检查内容', '确认导出'][this.workflowStep] || '';
     },
     autosaveMessage() {
       if (!this.batchId) return '';
@@ -1470,6 +1556,7 @@ const BatchReportView = {
       if (courseList.length > 0 && !courseList.some(t => t.id === this.config.template_id)) {
         this.config.template_id = courseList[0].id;
       }
+      this.loadTemplateItems(this.config.template_id);
     },
 
     /** 根据班级预设 / 最近使用自动选定模板。返回是否发生了切换 */
@@ -1510,7 +1597,8 @@ const BatchReportView = {
     },
 
     /** 更换模板：已有生成结果时提示需重新生成，并清空旧结果避免错配 */
-    onTemplateChange() {
+    async onTemplateChange() {
+      await this.loadTemplateItems(this.config.template_id);
       if (this.batchResults.length === 0) return;
       this.$message.warning('模板已更换，请重新生成报告以按新模板内容生成。');
       this.batchResults = [];
@@ -1880,6 +1968,7 @@ const BatchReportView = {
         vocabulary: { word: '', phonetic: '', meaning: '', example: '' },
         // PR1：hint（单数字符串）是新字段，hints/goal 保留以兼容老数据
         homework: { goal: '', hint: '', hints: [], questions: [] },
+        generated_fields: {},
       };
       this.isNoCode = false;
       this.config.course_description = '';
@@ -2352,6 +2441,71 @@ const BatchReportView = {
       }
     },
 
+    // ===== 模板驱动生成内容（第 3 步检查） =====
+    async loadTemplateItems(templateId) {
+      if (!templateId) { this.templateItems = []; return; }
+      try {
+        const cfg = await API.templates.getConfig(templateId);
+        const gen = cfg && cfg.generation;
+        this.templateItems = Array.isArray(gen && gen.items) ? gen.items : [];
+      } catch (e) {
+        console.debug('读取模板生成项失败:', e.message);
+        this.templateItems = [];
+      }
+    },
+    jsonText(value) {
+      if (value == null) return '';
+      if (typeof value === 'string') return value;
+      try { return JSON.stringify(value, null, 2); } catch (_) { return String(value); }
+    },
+    updateGeneratedField(key, value) {
+      this.sharedContent.generated_fields = {
+        ...this.sharedContent.generated_fields,
+        [key]: value,
+      };
+    },
+    updateGeneratedJson(key, event) {
+      const text = typeof event === 'string' ? event : (event && event.target ? event.target.value : '');
+      let value;
+      try { value = JSON.parse(text || '{}'); } catch (_) { value = text; }
+      this.updateGeneratedField(key, value);
+    },
+    showGeneratedTagInput(key) {
+      this.generatedTagKey = key;
+      this.generatedTagValue = '';
+    },
+    confirmGeneratedTag(key) {
+      const v = String(this.generatedTagValue || '').trim();
+      if (v) {
+        const list = [...(this.sharedContent.generated_fields[key] || [])];
+        if (!list.includes(v)) list.push(v);
+        this.updateGeneratedField(key, list);
+      }
+      this.generatedTagKey = '';
+      this.generatedTagValue = '';
+    },
+    removeGeneratedTag(key, i) {
+      const list = [...(this.sharedContent.generated_fields[key] || [])];
+      list.splice(i, 1);
+      this.updateGeneratedField(key, list);
+    },
+    addGeneratedCard(key) {
+      const list = [...(this.sharedContent.generated_fields[key] || [])];
+      list.push({ kp: '', text: '' });
+      this.updateGeneratedField(key, list);
+    },
+    removeGeneratedCard(key, i) {
+      const list = [...(this.sharedContent.generated_fields[key] || [])];
+      list.splice(i, 1);
+      this.updateGeneratedField(key, list);
+    },
+    updateGeneratedCard(key, i, prop, value) {
+      const list = [...(this.sharedContent.generated_fields[key] || [])];
+      if (!list[i]) return;
+      list[i] = { ...list[i], [prop]: value };
+      this.updateGeneratedField(key, list);
+    },
+
     // ===== AI 重新生成单个字段 =====
     async regenerateField(field) {
       if (!this.isNoCode && !this.config.project_folder) {
@@ -2436,6 +2590,9 @@ const BatchReportView = {
       }
       if (this.sharedContent.vocabulary && this.sharedContent.vocabulary.word) {
         existingContent.vocabulary = this.sharedContent.vocabulary;
+      }
+      if (this.sharedContent.generated_fields && Object.keys(this.sharedContent.generated_fields).length > 0) {
+        existingContent.generated_fields = this.sharedContent.generated_fields;
       }
 
       const payload = {
@@ -2751,6 +2908,7 @@ const BatchReportView = {
           content_items: this.sharedContent.content_items,
           homework: this.sharedContent.homework,
           vocabulary: this.sharedContent.vocabulary,
+          generated_fields: this.sharedContent.generated_fields,
           teacher_observation: this.config.teacher_observation,
           run_screenshots: this.config.run_screenshots,
           code_screenshots: this.config.code_screenshots,
@@ -2811,6 +2969,7 @@ const BatchReportView = {
           content_items: this.sharedContent.content_items,
           homework: this.sharedContent.homework,
           vocabulary: this.sharedContent.vocabulary,
+          generated_fields: this.sharedContent.generated_fields,
           teacher_observation: this.config.teacher_observation,
           run_screenshots: this.config.run_screenshots,
           code_screenshots: this.config.code_screenshots,
@@ -2928,7 +3087,7 @@ const BatchReportView = {
       try {
         const result = await API.batchReports.checkExport(this.batchId, {
           student_ids: this.selectedExportIds,
-          course_date: this.exportDate,
+          course_date: this.exportDate || this.config.course_date || '',
           formats: this.exportFormats,
         });
         this.exportCheckResult = result;
@@ -3014,6 +3173,7 @@ const BatchReportView = {
         content_items: this.sharedContent.content_items,
         homework: this.sharedContent.homework,
         vocabulary: this.sharedContent.vocabulary,
+        generated_fields: this.sharedContent.generated_fields,
       };
     },
 
@@ -3055,8 +3215,9 @@ const BatchReportView = {
         this.$message.warning('没有可导出的学生');
         return;
       }
+      if (!this.exportDate) this.exportDate = this.config.course_date || '';
       if (!this.exportDate) {
-        this.$message.warning('请先登记上课日期');
+        this.$message.warning('请先在第 2 步填写课程日期');
         return;
       }
       if (!this.exportFormats.length) {
@@ -3192,6 +3353,15 @@ const BatchReportView = {
             this.sharedContent.homework = batch.homework;
           }
         }
+        if (batch.generated_fields && Object.keys(batch.generated_fields).length) {
+          this.sharedContent.generated_fields = batch.generated_fields;
+        }
+        if (batch.works_image || batch.process_image) {
+          this.batchDefaultImages = {
+            works: batch.works_image || '',
+            process: batch.process_image || '',
+          };
+        }
         // 恢复之前保存的 evaluations 到 batchResults
         if (batch.evaluations && this.batchResults.length > 0) {
           for (const r of this.batchResults) {
@@ -3253,6 +3423,14 @@ const BatchReportView = {
           if (batch.vocabulary.example) this.sharedContent.vocabulary.example = batch.vocabulary.example;
         }
         if (batch.homework) this.sharedContent.homework = batch.homework;
+        if (batch.generated_fields && Object.keys(batch.generated_fields).length) {
+          this.sharedContent.generated_fields = batch.generated_fields;
+        }
+        this.batchDefaultImages = {
+          works: batch.works_image || '',
+          process: batch.process_image || '',
+        };
+        this.loadTemplateItems(this.config.template_id);
 
         // 从 evaluations 恢复 batchResults：只恢复当时真正生成过的学生，
         // 避免把后来新增或未勾选的学生当成已生成报告误导出。

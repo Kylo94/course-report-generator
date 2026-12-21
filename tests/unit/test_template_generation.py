@@ -91,3 +91,21 @@ class TestDataDrivenRender:
         assert "flight_task" in p1_keys
         preview = [i for i in pages[1] if i["key"] == "preview"][0]
         assert preview["images"] == ["a.png"]
+
+
+class TestGeneratedFieldRoundTrip:
+    def test_batch_read_exposes_generated_fields(self) -> None:
+        from backend.schemas.batch import BatchReportRead
+
+        read = BatchReportRead(
+            id=1, class_id=1, class_name="测试班", course_date="2026-12-21",
+            course_topic="测试课", project_folder="", template_id="python",
+            generated_fields={"knowledge_points": ["条件判断"]},
+        )
+        assert read.generated_fields == {"knowledge_points": ["条件判断"]}
+
+    def test_batch_update_accepts_generated_fields(self) -> None:
+        from backend.schemas.batch import BatchReportUpdate
+
+        update = BatchReportUpdate(generated_fields={"steps": [{"kp": "搭建", "text": "步骤"}]})
+        assert "steps" in update.generated_fields
