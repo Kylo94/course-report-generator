@@ -1469,6 +1469,14 @@ const BatchReportView = {
       return mode === 'manual' || this.enabledGenerationMethods.includes(mode);
     },
 
+    /** 兜底：当前来源若被教师栏关闭或不可用，回退到永远可用的「手动选择目录」，保证第 1 步总有选中项 */
+    _normalizeDataSourceMode() {
+      if (!this.isModeEnabled(this.dataSourceMode)) {
+        this.dataSourceMode = 'manual';
+        this.isNoCode = false;
+      }
+    },
+
     /** 教师栏勾选变更后持久化，并确保当前来源仍然可用 */
     async onGenerationMethodsChange(val) {
       const methods = Array.isArray(val) ? val.slice() : [];
@@ -1614,7 +1622,10 @@ const BatchReportView = {
       const tplSwitched = this._autoPickTemplateForClass(classId);
       if (tplSwitched) this.batchResults = [];
       this.workflowStep = 1;
-      this.dataSourceMode = this.bindingInfo ? 'git' : 'manual';
+      // 默认聚焦：班级已绑定仓库且教师栏勾选了 Git 时默认 Git 分析，否则默认「手动选择目录」。
+      // 必须先判断 isModeEnabled('git')——未勾选时 Git 卡片隐藏，无条件切 git 会让第 1 步无任何选中项。
+      this.dataSourceMode = (this.bindingInfo && this.isModeEnabled('git')) ? 'git' : 'manual';
+      this._normalizeDataSourceMode();
       // 清空上一节课残留的生成状态：日期/名称/进度/草稿，避免第 2 步沿用旧记录
       this.resetLessonState();
       this.loadFirstStudentId(classId);
