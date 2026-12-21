@@ -69,7 +69,7 @@ def _env(section: str, key: str) -> str | None:
 # 子模型
 # =========================
 class AppMeta(BaseModel):
-    name: str = "课程报告生成工具"
+    name: str = "课报工坊"
     version: str = APP_VERSION
     debug: bool = True
     log_level: str = "INFO"
@@ -245,7 +245,7 @@ def _init_user_config() -> Path:
 
 # 首次使用说明模板（UTF-8，{version} / {config_rel} 由调用方填充）
 _FIRST_RUN_GUIDE_TEMPLATE = """\
-课程报告生成工具 v{version} — 首次使用说明
+课报工坊 v{version} — 首次使用说明
 ================================================================
 
 感谢使用！本工具需要配置 AI 服务的 API Key 才能生成报告内容。

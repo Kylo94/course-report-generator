@@ -5,7 +5,7 @@
 const DashboardView = {
   template: `
     <div>
-      <h2 style="margin-bottom: 20px;">👋 欢迎使用课程报告生成工具</h2>
+      <h2 style="margin-bottom: 20px;">👋 欢迎使用课报工坊</h2>
 
       <!-- 统计卡片 -->
       <div class="dashboard-stats">

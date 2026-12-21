@@ -12,7 +12,7 @@ PyInstaller 打包配置文件。
     uv add playwright
 
 标准版由 build.py 内置 Chromium headless shell；精简版用 --slim 跳过。
-输出目录：dist/课程报告生成工具/
+输出目录：dist/课报工坊/
 """
 from __future__ import annotations
 
@@ -33,7 +33,7 @@ if str(PROJECT_ROOT) not in sys.path:
 from backend.version import __version__ as APP_VERSION
 
 # ── 应用元信息 ──
-APP_NAME = "课程报告生成工具"
+APP_NAME = "课报工坊"
 
 # ── 要排除的标准库模块（减小体积） ──
 EXCLUDES = [

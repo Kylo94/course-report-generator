@@ -1,10 +1,10 @@
 [project]
 name = "course-report-generator"
 dynamic = ["version"]
-description = "少儿编程课程报告自动生成工具 - 选择程序文件夹，AI 生成内容，按 4 页 A4 模板输出 PDF 报告"
+description = "课报工坊 — 模板化课程页面报告生成工具，按模板配置生成 A4 报告并导出 PDF / Word / 长图"
 requires-python = ">=3.11"
 authors = [
-    { name = "Course Report Generator Team" }
+    { name = "课报工坊" }
 ]
 readme = "README.md"
 dependencies = [

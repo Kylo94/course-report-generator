@@ -22,7 +22,7 @@ class TestSettingsDefaults:
 
     def test_default_app_meta(self) -> None:
         s = Settings()
-        assert s.app.name == "课程报告生成工具"
+        assert s.app.name == "课报工坊"
         assert s.app.version == APP_VERSION
 
     def test_default_logo(self) -> None:
@@ -73,7 +73,7 @@ logo:
         yaml_path.write_text("", encoding="utf-8")
         s = Settings.from_yaml(yaml_path)
         # 全部使用默认值
-        assert s.app.name == "课程报告生成工具"
+        assert s.app.name == "课报工坊"
 
     def test_load_missing_file(self, tmp_dir: Path) -> None:
         s = Settings.from_yaml(tmp_dir / "nonexistent.yaml")

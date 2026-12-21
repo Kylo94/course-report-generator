@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.7
 # ===================================================================
-# 课程报告生成工具 — Docker 镜像
+# 课报工坊 — Docker 镜像
 # ===================================================================
 # 构建：docker build -t course-report-generator .
 # 运行：docker run -p 8765:8765 -v crg_data:/app/data \

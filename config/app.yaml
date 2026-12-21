@@ -1,7 +1,7 @@
 # 应用全局配置（不含敏感信息，可入 git）
 
 app:
-  name: 课程报告生成工具
+  name: 课报工坊
   debug: true
   log_level: INFO
 

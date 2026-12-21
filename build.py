@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-构建脚本：打包课程报告生成工具为可分发应用。
+构建脚本：打包课报工坊为可分发应用。
 
 用法：
     python build.py               # 标准版：内置 Chromium headless shell（约 210MB）
@@ -33,7 +33,7 @@ for _stream in (sys.stdout, sys.stderr):
 
 PROJECT_ROOT = Path(__file__).resolve().parent
 DIST_DIR = PROJECT_ROOT / "dist"
-APP_NAME = "课程报告生成工具"
+APP_NAME = "课报工坊"
 
 # 打包时查找的浏览器可执行文件：优先 headless shell（体积小），
 # 与 backend/paths.py 的识别名单保持一致。
@@ -272,7 +272,7 @@ def print_report(output: Path, slim: bool, with_browser: bool) -> None:
 # Main
 # ════════════════════════════════════════════════════════════
 def main() -> None:
-    parser = argparse.ArgumentParser(description="构建课程报告生成工具")
+    parser = argparse.ArgumentParser(description="构建课报工坊")
     parser.add_argument("--clean", action="store_true", help="清理 dist/ 后构建")
     parser.add_argument(
         "--slim",

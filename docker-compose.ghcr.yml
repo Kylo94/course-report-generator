@@ -1,4 +1,4 @@
-# 课程报告生成工具 — 从 GitHub Container Registry 拉取镜像运行
+# 课报工坊 — 从 GitHub Container Registry 拉取镜像运行
 #
 # 用法：
 #   echo <PAT> | docker login ghcr.io -u Kylo94 --password-stdin

@@ -67,6 +67,6 @@ const Router = {
       batch: '报告工作台',
       settings: '系统设置',
     };
-    return titles[route] || '课程报告生成工具';
+    return titles[route] || '课报工坊';
   },
 };
