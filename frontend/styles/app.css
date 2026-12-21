@@ -1585,24 +1585,6 @@ body {
 .cl-crumb.current { color: #2b3a4a; font-weight: 600; cursor: default; }
 .cl-sep { color: #c5ccd6; }
 
-/* Hero */
-.cl-hero {
-  background: linear-gradient(120deg, #7c5cf0, #9b6cf0 55%, #b183f5);
-  border-radius: 16px; padding: 36px 40px; color: #fff; margin-bottom: 28px;
-  position: relative; overflow: hidden; box-shadow: 0 8px 28px rgba(124,92,240,.25);
-}
-.cl-hero::after {
-  content: ''; position: absolute; right: 60px; top: -40px; width: 260px; height: 260px;
-  border: 1px solid rgba(255,255,255,.18); border-radius: 50%;
-}
-.cl-hero-tag { font-size: 11px; letter-spacing: 2px; opacity: .8; margin-bottom: 12px; }
-.cl-hero-title { font-size: 30px; font-weight: 700; line-height: 1.35; margin-bottom: 12px; }
-.cl-hero-desc { font-size: 14px; opacity: .85; max-width: 560px; line-height: 1.7; }
-.cl-hero-stats { display: flex; gap: 40px; margin-top: 26px; }
-.cl-hero-stats div { display: flex; flex-direction: column; }
-.cl-hero-stats b { font-size: 26px; }
-.cl-hero-stats span { font-size: 12px; opacity: .8; margin-top: 2px; }
-
 /* 分段标题 */
 .cl-section-title { display: flex; align-items: baseline; gap: 12px; margin-bottom: 16px; }
 .cl-section-title h2 { margin: 0; font-size: 20px; color: #2b3a4a; }

@@ -18,6 +18,33 @@ IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp"}
 SHOWCASE_RE = re.compile(r"^展示")
 PROCESS_RE = re.compile(r"^过程")
 
+_CN_DIGITS = {"零": 0, "一": 1, "二": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9}
+
+
+def _cn_to_digits(text: str) -> str:
+    """把名称中的中文数字（一~九十九）替换为阿拉伯数字，便于自然排序。"""
+
+    def repl(m: re.Match) -> str:
+        s = m.group(0)
+        if s == "十":
+            return "10"
+        if "十" in s:
+            a, _, b = s.partition("十")
+            return str(_CN_DIGITS.get(a, 1) * 10 + _CN_DIGITS.get(b, 0))
+        return str(_CN_DIGITS.get(s, 0))
+
+    return re.sub(r"[零一二三四五六七八九十]+", repl, text)
+
+
+def natural_key(name: str | None) -> tuple:
+    """课程名自然排序键：第3课 < 第10课；Level 1 < Level 2；一单元 < 二单元。"""
+    text = _cn_to_digits(name or "")
+    return tuple(
+        (1, int(p)) if p.isdigit() else (0, p)
+        for p in re.split(r"(\d+)", text)
+        if p != ""
+    )
+
 
 class CourseNotFoundError(Exception):
     """上级不存在（跳级建章/节）。"""
@@ -539,6 +566,29 @@ async def import_refined_lessons(
     """
     counts = {"stages": 0, "chapters": 0, "lessons": 0, "skipped": 0}
 
+    def _stage(x: dict) -> str:
+        return (x.get("stage") or "").strip() or "未分组"
+
+    def _chapter(x: dict) -> str:
+        return (x.get("chapter") or "").strip() or "未分组"
+
+    def _item_key(x: dict) -> tuple:
+        return (
+            natural_key(_stage(x)),
+            natural_key(_chapter(x)),
+            natural_key(x.get("name") or x.get("lesson") or ""),
+        )
+
+    ordered = sorted(lessons, key=_item_key)
+    stage_order = {s: i for i, s in
+                   enumerate(sorted({_stage(x) for x in ordered}, key=natural_key))}
+    chapter_names = sorted(
+        {(_stage(x), _chapter(x)) for x in ordered},
+        key=lambda p: (natural_key(p[0]), natural_key(p[1])),
+    )
+    chapter_order = {p: i for i, p in enumerate(chapter_names)}
+    lesson_index: dict[tuple[str, str], int] = {}
+
     if clear_subject:
         # 找到该 course_type 的阶段，级联删章、节
         stage_ids = (
@@ -569,7 +619,7 @@ async def import_refined_lessons(
     stage_cache: dict[str, CourseStage] = {}
     chapter_cache: dict[tuple[int, str], CourseChapter] = {}
 
-    for item in lessons:
+    for item in ordered:
         stage_name = (item.get("stage") or "未分组").strip() or "未分组"
         chapter_name = (item.get("chapter") or "未分组").strip() or "未分组"
         name = (item.get("name") or item.get("lesson") or "未命名课程").strip()
@@ -587,11 +637,13 @@ async def import_refined_lessons(
             )
             if st is None:
                 st = CourseStage(
-                    course_type=course_type, name=stage_name, sort_order=len(stage_cache)
+                    course_type=course_type, name=stage_name,
+                    sort_order=stage_order.get(stage_name, 0),
                 )
                 session.add(st)
                 await session.flush()
                 counts["stages"] += 1
+            st.sort_order = stage_order.get(stage_name, st.sort_order)
             stage_cache[stage_name] = st
 
         # 章
@@ -604,10 +656,14 @@ async def import_refined_lessons(
                 )
             )
             if ch is None:
-                ch = CourseChapter(stage_id=st.id, name=chapter_name, sort_order=0)
+                ch = CourseChapter(
+                    stage_id=st.id, name=chapter_name,
+                    sort_order=chapter_order.get((stage_name, chapter_name), 0),
+                )
                 session.add(ch)
                 await session.flush()
                 counts["chapters"] += 1
+            ch.sort_order = chapter_order.get((stage_name, chapter_name), ch.sort_order)
             chapter_cache[ckey] = ch
 
         # 节去重
@@ -632,9 +688,10 @@ async def import_refined_lessons(
             source_path=item.get("source_path") or None,
             content=item.get("content") or "",
             source="ai",
-            sort_order=0,
+            sort_order=lesson_index.get((stage_name, chapter_name), 0),
         )
         session.add(ls)
+        lesson_index[(stage_name, chapter_name)] = lesson_index.get((stage_name, chapter_name), 0) + 1
         counts["lessons"] += 1
 
     await session.commit()
@@ -660,6 +717,11 @@ async def get_course_tree(session) -> dict:
             select(CourseLesson).order_by(CourseLesson.sort_order, CourseLesson.id)
         )
     ).scalars().all()
+
+    # 按课程序号自然排序（第3课 < 第10课），不依赖入库顺序
+    stages = sorted(stages, key=lambda x: (x.course_type, natural_key(x.name), x.id))
+    chapters = sorted(chapters, key=lambda x: (natural_key(x.name), x.id))
+    lessons = sorted(lessons, key=lambda x: (natural_key(x.name), x.id))
 
     chapters_by_stage: dict[int, list] = {}
     for ch in chapters:

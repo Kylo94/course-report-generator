@@ -36,7 +36,7 @@ SUBJECT_PROFILE = {
     "c++":      {"id": "cpp",          "name": "C++ 编程",    "domain": "C++ 程序设计", "skill": "算法逻辑与语法运用"},
     "无人机":    {"id": "drone",        "name": "无人机",       "domain": "无人机操控与飞行任务", "skill": "操控技能与飞行安全"},
     "3D打印":   {"id": "print3d",      "name": "3D 打印",     "domain": "三维建模与增材制造", "skill": "建模能力与工艺理解"},
-    "机器人":    {"id": "robot",        "name": "机器人",       "domain": "机器人搭建与智能控制", "skill": "机械结构与程序调试"},
+    "单片机":    {"id": "robot",        "name": "单片机",       "domain": "单片机与智能控制", "skill": "硬件电路搭建与图形化编程调试"},
     "小颗粒":    {"id": "smallbricks",  "name": "小颗粒编程",   "domain": "小颗粒积木搭建与编程", "skill": "结构搭建与编程逻辑"},
     "大颗粒":    {"id": "bigbricks",    "name": "大颗粒拼搭",   "domain": "大颗粒积木创意拼搭", "skill": "造型结构与动手搭建"},
     "scratch":  {"id": "scratch",      "name": "Scratch 编程", "domain": "Scratch 图形化编程", "skill": "积木脚本与作品创作"},

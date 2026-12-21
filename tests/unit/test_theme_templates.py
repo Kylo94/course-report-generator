@@ -57,7 +57,7 @@ class TestThemeTemplates:
         topics = {
             "print3d": "建模思路与结构设计",
             "drone": "飞行原理与操控解析",
-            "robot": "机械结构与搭建步骤",
+            "robot": "硬件电路与搭建步骤",
             "smallbricks": "颗粒结构与搭建图解",
             "scratch": "脚本与积木逻辑",
             "bigbricks": "造型结构与搭建过程",

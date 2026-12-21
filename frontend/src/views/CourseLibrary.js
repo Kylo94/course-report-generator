@@ -90,17 +90,6 @@ const CourseLibraryView = {
           </template>
         </div>
 
-        <div class="cl-hero" v-if="level === 'home'">
-          <div class="cl-hero-tag">WALI COURSEWARE · 课程中心</div>
-          <div class="cl-hero-title">按课程方向浏览，<br/>一层层找到每一节课</div>
-          <div class="cl-hero-desc">选择课程方向，逐层进入课程体系、单元，查看每节课的知识点、目标与过程。</div>
-          <div class="cl-hero-stats">
-            <div><b>{{ typeNames.length }}</b><span>课程方向</span></div>
-            <div><b>{{ tree.total_lessons || 0 }}</b><span>节课</span></div>
-            <div><b>{{ favoriteCount }}</b><span>我的收藏</span></div>
-          </div>
-        </div>
-
         <div class="cl-section-title">
           <h2>{{ sectionTitle }}</h2>
           <span class="cl-section-sub">{{ sectionSubtitle }}</span>
