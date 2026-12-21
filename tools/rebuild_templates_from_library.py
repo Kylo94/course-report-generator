@@ -75,10 +75,16 @@ def build_subject_profile(tree: dict, subject: str) -> dict:
 
     # 高频知识点取 TOP N（归一化后去重）
     top_kp = [k for k, _ in kp_counter.most_common(24)]
-    # 章节主题（去掉过长或纯编号的，取前若干有信息量的）
+    # 章节主题（去掉 Level N / 单元编号前缀，只取有信息量的主题名）
     topic_chapters = []
     for c in chapters:
         c = c.strip()
+        # 形如 "Python Level 3 / 四单元" → 取最后一段「四单元」
+        if " / " in c:
+            c = c.split(" / ")[-1].strip()
+        # 去掉 "Level N" 这类纯编号标题
+        if re.fullmatch(r"(?:Python\s*)?Level\s*\d+", c, re.I):
+            continue
         if 2 <= len(c) <= 24 and c not in topic_chapters:
             topic_chapters.append(c)
     return {
