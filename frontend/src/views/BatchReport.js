@@ -1,7 +1,7 @@
 /**
  * 批量报告生成页面（编辑器风格）
- * 左侧编辑共享内容（知识点、内容概述、作业、单词等），
- * 下方以表格展示各学生评价（可编辑），右侧操作栏
+ * 分步向导：截图在第 1 步、模板在第 2 步、输出目录在第 4 步，
+ * 共享内容与学生评价在各步骤内编辑，不再常驻右侧栏。
  */
 const BatchReportView = {
   template: `
@@ -204,11 +204,106 @@ const BatchReportView = {
               </div>
               <div v-if="objectivesError" style="color:#f56c6c;font-size:12px;margin-top:6px;">{{ objectivesError }}</div>
             </div>
+
+            <div class="workflow-inline-panel">
+              <div class="workflow-inline-title">📷 本课截图（运行 / 代码 / 作业 / 其他）</div>
+              <div class="workflow-hint" style="margin-bottom:10px;">
+                截图属于本课内容来源：运行截图可作为展示素材，代码 / 作业截图可帮助 AI 跳过重复读取。
+              </div>
+
+              <el-radio-group v-model="screenshotCategory" size="small" class="shot-category-tabs">
+                <el-radio-button value="run">🚀 运行/效果</el-radio-button>
+                <el-radio-button value="code">💻 代码</el-radio-button>
+                <el-radio-button value="homework">📝 作业</el-radio-button>
+                <el-radio-button value="general">🖼️ 其他</el-radio-button>
+              </el-radio-group>
+
+              <el-upload :http-request="handleScreenshotUpload" list-type="picture-card"
+                class="shot-upload" :show-file-list="false" accept="image/jpeg,image/png,image/webp"
+                :disabled="screenshotUploading">
+                <el-icon><Plus /></el-icon>
+              </el-upload>
+
+              <div v-if="screenshotCategory === 'run'" class="screenshot-grid">
+                <div v-for="(s, i) in config.run_screenshots" :key="'run-'+i" class="screenshot-item">
+                  <img :src="s" alt="运行截图">
+                  <el-button class="delete-btn" size="small" circle type="danger"
+                    @click="removeScreenshot('run', i)">
+                    <el-icon><Close /></el-icon>
+                  </el-button>
+                </div>
+                <div v-if="config.run_screenshots.length === 0" class="empty-category">暂无运行截图</div>
+              </div>
+
+              <div v-if="screenshotCategory === 'code'" class="screenshot-grid">
+                <div v-for="(s, i) in config.code_screenshots" :key="'code-'+i" class="screenshot-item">
+                  <img :src="s" alt="代码截图">
+                  <el-button class="delete-btn" size="small" circle type="danger"
+                    @click="removeScreenshot('code', i)">
+                    <el-icon><Close /></el-icon>
+                  </el-button>
+                </div>
+                <div v-if="config.code_screenshots.length === 0" class="empty-category">暂无代码截图</div>
+              </div>
+
+              <div v-if="screenshotCategory === 'homework'" class="screenshot-grid">
+                <div v-for="(s, i) in config.homework_screenshots" :key="'hw-'+i" class="screenshot-item">
+                  <img :src="s" alt="作业截图">
+                  <el-button class="delete-btn" size="small" circle type="danger"
+                    @click="removeScreenshot('homework', i)">
+                    <el-icon><Close /></el-icon>
+                  </el-button>
+                </div>
+                <div v-if="config.homework_screenshots.length === 0" class="empty-category">暂无作业截图</div>
+              </div>
+
+              <div v-if="screenshotCategory === 'general'" class="screenshot-grid">
+                <div v-for="(s, i) in config.screenshot_paths" :key="'gen-'+i" class="screenshot-item">
+                  <img :src="s" alt="截图">
+                  <el-button class="delete-btn" size="small" circle type="danger"
+                    @click="removeScreenshot('general', i)">
+                    <el-icon><Close /></el-icon>
+                  </el-button>
+                </div>
+                <div v-if="config.screenshot_paths.length === 0" class="empty-category">暂无其他截图</div>
+              </div>
+            </div>
           </el-card>
 
           <!-- 第 2 步：简易内容预览 -->
           <el-card v-if="workflowStep === 2" class="section-card workflow-step-card">
             <template #header>第 2 步 · 简易内容预览</template>
+
+            <div class="workflow-inline-panel">
+              <div class="workflow-inline-title">🎨 报告模板（决定生成哪些内容与版式）</div>
+              <div class="workflow-hint" style="margin-bottom:10px;">
+                模板在生成前选定；更换模板后需要重新生成，内容才会按新模板的设定更新。
+              </div>
+              <div v-if="currentClassName && currentClassPresetTemplate" class="tpl-preset-hint">
+                本班已设预设模板：<b>{{ currentClassPresetTemplateName }}</b>，生成报告时自动采用。
+              </div>
+              <div v-if="recentCourseTemplates.length > 0" class="tpl-recent-block">
+                <div class="tpl-recent-label">最近使用</div>
+                <div class="tpl-recent-chips">
+                  <el-tag v-for="t in recentCourseTemplates" :key="t.id"
+                    :effect="config.template_id === t.id ? 'dark' : 'plain'"
+                    :type="config.template_id === t.id ? 'primary' : 'info'"
+                    class="tpl-recent-chip" @click="onTemplateSelected(t.id)">
+                    {{ t.name }}
+                  </el-tag>
+                </div>
+              </div>
+              <div class="tpl-recent-label" style="margin-top:8px;">全部课程模板</div>
+              <el-radio-group v-model="config.template_id" class="tpl-radio-group" @change="onTemplateChange">
+                <el-radio v-for="t in courseTemplateList" :key="t.id" :value="t.id" class="tpl-option">
+                  {{ t.name }}
+                </el-radio>
+              </el-radio-group>
+              <div v-if="batchResults.length > 0" class="tpl-change-hint">
+                报告已按当前模板生成。更换模板后需重新生成报告，内容才会按新模板的设定更新。
+              </div>
+            </div>
+
             <div class="preview-row">
               <div class="preview-field">
                 <div class="preview-label">课程日期</div>
@@ -610,11 +705,22 @@ const BatchReportView = {
               <div class="export-settings-field" style="grid-column:1 / -1;">
                 <div class="export-settings-label">报告外观（背景 / Logo）</div>
                 <div style="font-size:13px;color:#606266;line-height:1.6;">
-                  由右侧「公共设置 · 模板」决定，当前：<b style="color:#409eff;">{{ currentTemplateName }}</b>。
-                  要更换背景或 Logo，请到「模板管理」编辑对应模板或新建模板。
+                  由第 2 步选定的模板决定，当前：<b style="color:#409eff;">{{ currentTemplateName }}</b>。
+                  要更换背景或 Logo，请返回第 2 步重选模板并重新生成；模板本身可在「模板管理」编辑。
                 </div>
                 <div style="font-size:12px;color:#909399;margin-top:4px;">
                   <el-button link type="primary" size="small" @click="Router.navigate('templates')">管理模板 →</el-button>
+                </div>
+              </div>
+              <div class="export-settings-field" style="grid-column:1 / -1;">
+                <div class="export-settings-label">输出目录</div>
+                <div style="display:flex;gap:8px;">
+                  <el-input v-model="config.output_dir" placeholder="留空使用默认路径" size="default" style="flex:1" />
+                  <el-button size="default" @click="browseOutputDir">📂 浏览</el-button>
+                </div>
+                <div class="sidebar-hint">
+                  <div class="sidebar-hint-row">默认：<code>{{ defaultOutputDir }}</code></div>
+                  <div class="sidebar-hint-row">导出会创建：<code>{{ outputSubdirHint }}</code></div>
                 </div>
               </div>
             </div>
@@ -656,125 +762,6 @@ const BatchReportView = {
           </el-card>
         </div>
 
-        <!-- 右侧：公共设置（准备阶段即可确认） -->
-        <div v-if="config.class_id" class="editor-sidebar">
-          <!-- 输出设置 -->
-          <el-card class="section-card">
-            <template #header>⚙️ 公共设置 · 输出</template>
-            <div class="sidebar-stack">
-              <div class="sidebar-field">
-                <div class="sidebar-field-label">输出目录</div>
-                <div style="display:flex;gap:8px;">
-                  <el-input v-model="config.output_dir" placeholder="留空使用默认路径" size="default" style="flex:1" />
-                  <el-button size="default" @click="browseOutputDir">📂 浏览</el-button>
-                </div>
-                <div class="sidebar-hint">
-                  <div class="sidebar-hint-row">默认：<code>{{ defaultOutputDir }}</code></div>
-                  <div class="sidebar-hint-row">导出会创建：<code>{{ outputSubdirHint }}</code></div>
-                </div>
-              </div>
-              <div class="sidebar-hint" style="line-height:1.7;">
-                生成前请在这里确认模板、目录和截图；生成后修改会自动保存到本课草稿，导出使用当前模板。
-              </div>
-            </div>
-          </el-card>
-
-          <!-- 模板选择 -->
-          <el-card class="section-card">
-            <template #header>🎨 公共设置 · 模板</template>
-            <div v-if="currentClassName && currentClassPresetTemplate" class="tpl-preset-hint">
-              本班已设预设模板：<b>{{ currentClassPresetTemplateName }}</b>，生成报告时自动采用。
-            </div>
-            <div v-if="recentCourseTemplates.length > 0" class="tpl-recent-block">
-              <div class="tpl-recent-label">最近使用</div>
-              <div class="tpl-recent-chips">
-                <el-tag v-for="t in recentCourseTemplates" :key="t.id"
-                  :effect="config.template_id === t.id ? 'dark' : 'plain'"
-                  :type="config.template_id === t.id ? 'primary' : 'info'"
-                  class="tpl-recent-chip" @click="onTemplateSelected(t.id)">
-                  {{ t.name }}
-                </el-tag>
-              </div>
-            </div>
-            <div class="tpl-recent-label" style="margin-top:8px;">全部课程模板</div>
-            <el-radio-group v-model="config.template_id" class="tpl-radio-group" @change="onTemplateChange">
-              <el-radio v-for="t in courseTemplateList" :key="t.id" :value="t.id" class="tpl-option">
-                {{ t.name }}
-              </el-radio>
-            </el-radio-group>
-            <div v-if="batchResults.length > 0" class="tpl-change-hint">
-              报告已按当前模板生成。更换模板后需重新生成报告，内容才会按新模板的设定更新。
-            </div>
-          </el-card>
-
-          <!-- 截图上传 -->
-          <el-card class="section-card">
-            <template #header>📷 公共设置 · 截图</template>
-
-            <!-- 分类切换 -->
-            <el-radio-group v-model="screenshotCategory" size="small" class="shot-category-tabs">
-              <el-radio-button value="run">🚀 运行/效果</el-radio-button>
-              <el-radio-button value="code">💻 代码</el-radio-button>
-              <el-radio-button value="homework">📝 作业</el-radio-button>
-              <el-radio-button value="general">🖼️ 其他</el-radio-button>
-            </el-radio-group>
-
-            <el-upload :http-request="handleScreenshotUpload" list-type="picture-card"
-              class="shot-upload" :show-file-list="false" accept="image/jpeg,image/png,image/webp"
-              :disabled="screenshotUploading">
-              <el-icon><Plus /></el-icon>
-            </el-upload>
-
-            <!-- 运行效果/项目截图 -->
-            <div v-if="screenshotCategory === 'run'" class="screenshot-grid">
-              <div v-for="(s, i) in config.run_screenshots" :key="'run-'+i" class="screenshot-item">
-                <img :src="s" alt="运行截图">
-                <el-button class="delete-btn" size="small" circle type="danger"
-                  @click="removeScreenshot('run', i)">
-                  <el-icon><Close /></el-icon>
-                </el-button>
-              </div>
-              <div v-if="config.run_screenshots.length === 0" class="empty-category">暂无运行截图</div>
-            </div>
-
-            <!-- 代码截图 -->
-            <div v-if="screenshotCategory === 'code'" class="screenshot-grid">
-              <div v-for="(s, i) in config.code_screenshots" :key="'code-'+i" class="screenshot-item">
-                <img :src="s" alt="代码截图">
-                <el-button class="delete-btn" size="small" circle type="danger"
-                  @click="removeScreenshot('code', i)">
-                  <el-icon><Close /></el-icon>
-                </el-button>
-              </div>
-              <div v-if="config.code_screenshots.length === 0" class="empty-category">暂无代码截图</div>
-            </div>
-
-            <!-- 作业截图 -->
-            <div v-if="screenshotCategory === 'homework'" class="screenshot-grid">
-              <div v-for="(s, i) in config.homework_screenshots" :key="'hw-'+i" class="screenshot-item">
-                <img :src="s" alt="作业截图">
-                <el-button class="delete-btn" size="small" circle type="danger"
-                  @click="removeScreenshot('homework', i)">
-                  <el-icon><Close /></el-icon>
-                </el-button>
-              </div>
-              <div v-if="config.homework_screenshots.length === 0" class="empty-category">暂无作业截图</div>
-            </div>
-
-            <!-- 其他截图 -->
-            <div v-if="screenshotCategory === 'general'" class="screenshot-grid">
-              <div v-for="(s, i) in config.screenshot_paths" :key="'gen-'+i" class="screenshot-item">
-                <img :src="s" alt="截图">
-                <el-button class="delete-btn" size="small" circle type="danger"
-                  @click="removeScreenshot('general', i)">
-                  <el-icon><Close /></el-icon>
-                </el-button>
-              </div>
-              <div v-if="config.screenshot_paths.length === 0" class="empty-category">暂无其他截图</div>
-            </div>
-          </el-card>
-
-        </div>
       </div>
 
       <!-- 目录浏览器弹窗 -->

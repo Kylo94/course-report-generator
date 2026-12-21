@@ -160,7 +160,7 @@ body {
 /* ==================== 编辑器布局 ==================== */
 .editor-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 330px;
+  grid-template-columns: minmax(0, 1fr);
   gap: 20px;
   align-items: start;
 }
@@ -187,6 +187,21 @@ body {
 /* ==================== 报告工作台分步向导 ==================== */
 .workflow-bar .el-card__body {
   padding-bottom: 8px;
+}
+
+/* 分步内嵌设置面板：原右侧公共设置已分配到对应步骤 */
+.workflow-inline-panel {
+  margin-top: 14px;
+  padding: 14px 16px;
+  border: 1px solid #ebeef5;
+  border-radius: 8px;
+  background: #fafbfc;
+}
+.workflow-inline-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: #303133;
+  margin-bottom: 10px;
 }
 
 .workflow-top {
