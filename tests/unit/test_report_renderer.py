@@ -20,20 +20,20 @@ class TestTemplateDiscovery:
     """模板发现功能测试。"""
 
     def test_list_templates(self) -> None:
-        """list_templates 返回非空列表，包含 classic / cartoon / academic。"""
+        """list_templates 返回非空列表，包含 minimal / cartoon / python。"""
         templates = list_templates()
         assert len(templates) >= 3
         ids = [t["id"] for t in templates]
-        assert "classic" in ids
+        assert "minimal" in ids
         assert "cartoon" in ids
-        assert "academic" in ids
+        assert "python" in ids
         assert "minimal" in ids
 
     def test_get_template_config(self) -> None:
-        """get_template_config 加载经典模板配置。"""
-        config = get_template_config("classic")
-        assert config["id"] == "classic"
-        assert config["name"] == "经典简约"
+        """get_template_config 加载素白极简模板配置。"""
+        config = get_template_config("minimal")
+        assert config["id"] == "minimal"
+        assert config["name"] == "素白极简"
         assert "theme" in config
 
     def test_get_template_config_not_found(self) -> None:
@@ -46,12 +46,12 @@ class TestRenderInitialization:
     """渲染器初始化测试。"""
 
     def test_init_classic(self) -> None:
-        """经典模板渲染器初始化成功。"""
-        renderer = ReportRenderer("classic")
-        assert renderer.template_id == "classic"
+        """素白极简模板渲染器初始化成功。"""
+        renderer = ReportRenderer("minimal")
+        assert renderer.template_id == "minimal"
         assert renderer.css_content
         assert renderer.html_template
-        assert renderer.config["id"] == "classic"
+        assert renderer.config["id"] == "minimal"
 
     def test_init_cartoon(self) -> None:
         """卡通模板初始化成功。"""
@@ -60,8 +60,8 @@ class TestRenderInitialization:
         assert renderer.css_content
 
     def test_init_academic(self) -> None:
-        """学术模板初始化成功。"""
-        renderer = ReportRenderer("academic")
+        """python 模板初始化成功。"""
+        renderer = ReportRenderer("python")
         assert renderer.html_template
         assert renderer.css_content
 
@@ -97,7 +97,7 @@ class TestRenderer:
 
     def test_render_contains_course_topic(self) -> None:
         """渲染输出包含课程名称。"""
-        renderer = ReportRenderer("classic")
+        renderer = ReportRenderer("minimal")
         record = self._make_fake_record()
         html = renderer.render(record, student_name="张三")
         assert "Python 基础" in html
@@ -105,7 +105,7 @@ class TestRenderer:
 
     def test_render_contains_knowledge_points(self) -> None:
         """渲染输出包含知识点。"""
-        renderer = ReportRenderer("classic")
+        renderer = ReportRenderer("minimal")
         record = self._make_fake_record()
         html = renderer.render(record)
         assert "变量" in html
@@ -114,14 +114,14 @@ class TestRenderer:
 
     def test_render_contains_evaluation(self) -> None:
         """渲染输出包含评价。"""
-        renderer = ReportRenderer("classic")
+        renderer = ReportRenderer("minimal")
         record = self._make_fake_record()
         html = renderer.render(record)
         assert "上课认真" in html
 
     def test_render_empty_fields(self) -> None:
         """空数据字段不影响渲染。"""
-        renderer = ReportRenderer("classic")
+        renderer = ReportRenderer("minimal")
         record = self._make_fake_record(
             course_topic="",
             ability_improvement="",
@@ -138,7 +138,7 @@ class TestRenderer:
 
     def test_render_with_logo(self) -> None:
         """启用 Logo 时渲染不出错。"""
-        renderer = ReportRenderer("classic")
+        renderer = ReportRenderer("minimal")
         record = self._make_fake_record(
             logo_config=json.dumps({
                 "enabled": True,
@@ -154,7 +154,7 @@ class TestRenderer:
     def test_render_all_templates(self) -> None:
         """三种模板渲染都不出错。"""
         record = self._make_fake_record()
-        for tid in ("classic", "cartoon", "academic", "minimal"):
+        for tid in ("minimal", "cartoon", "python", "minimal"):
             renderer = ReportRenderer(tid)
             html = renderer.render(record, student_name="测试")
             assert isinstance(html, str)
@@ -163,7 +163,7 @@ class TestRenderer:
 
     def test_render_content_items_ordering(self) -> None:
         """内容项按顺序渲染（前 3 项在第 2 页，其余在第 3 页）。"""
-        renderer = ReportRenderer("classic")
+        renderer = ReportRenderer("minimal")
         items = [
             {"kp": f"KP{i}", "text": f"内容{i}"}
             for i in range(5)
@@ -177,7 +177,7 @@ class TestRenderer:
 
     def test_showcase_photo_merged_into_project_effect(self) -> None:
         """学生展示图合并进「项目运行效果」区域，首页不再多一个展示位。"""
-        renderer = ReportRenderer("classic")
+        renderer = ReportRenderer("minimal")
         record = self._make_fake_record()
         html = renderer.render(
             record,
@@ -191,7 +191,7 @@ class TestRenderer:
 
     def test_effect_images_capped_at_four(self) -> None:
         """项目运行效果最多 4 张图，避免固定网格被撑破。"""
-        renderer = ReportRenderer("classic")
+        renderer = ReportRenderer("minimal")
         record = self._make_fake_record()
         html = renderer.render(
             record,
@@ -203,7 +203,7 @@ class TestRenderer:
 
     def test_long_text_gets_density_class(self) -> None:
         """内容明显偏多时，页面自动切换到紧凑/超紧凑字号档位。"""
-        renderer = ReportRenderer("classic")
+        renderer = ReportRenderer("minimal")
         items = [{"kp": f"KP{i}", "text": "很长的课程内容描述。" * 100} for i in range(6)]
         record = self._make_fake_record(content_items=json.dumps(items, ensure_ascii=False))
         html = renderer.render(record)
@@ -211,7 +211,7 @@ class TestRenderer:
 
     def test_html_has_fixed_a4_page_and_fit_script(self) -> None:
         """页面使用固定 A4 高度，并包含文字过多时的自动缩放脚本。"""
-        renderer = ReportRenderer("classic")
+        renderer = ReportRenderer("minimal")
         record = self._make_fake_record()
         html = renderer.render(record)
         assert "height: 296mm" in html
@@ -243,7 +243,7 @@ class TestLayoutConfigRendering:
 
     def test_render_with_layout_config_injects_custom_style(self) -> None:
         """传递 layout_config 时 HTML 中包含自定义 CSS。"""
-        renderer = ReportRenderer("classic")
+        renderer = ReportRenderer("minimal")
         record = self._make_fake_record()
         layout = {"primary_color": "#FF0000", "font_body": "SimSun"}
         html = renderer.render(record, student_name="测试", layout_config=layout)
@@ -254,7 +254,7 @@ class TestLayoutConfigRendering:
 
     def test_render_without_layout_uses_default_colors(self) -> None:
         """不传 layout_config 时使用主题默认色。"""
-        renderer = ReportRenderer("classic")
+        renderer = ReportRenderer("minimal")
         record = self._make_fake_record()
         html = renderer.render(record, student_name="测试")
         # 主题默认色应出现在 CSS 变量中
@@ -263,7 +263,7 @@ class TestLayoutConfigRendering:
 
     def test_render_with_layout_font_size(self) -> None:
         """layout_config 中的字体大小生效。"""
-        renderer = ReportRenderer("classic")
+        renderer = ReportRenderer("minimal")
         record = self._make_fake_record()
         layout = {"font_size_title": 36, "font_size_body": 16}
         html = renderer.render(record, layout_config=layout)
@@ -272,7 +272,7 @@ class TestLayoutConfigRendering:
 
     def test_render_with_background_color(self) -> None:
         """layout_config 中的背景色生效。"""
-        renderer = ReportRenderer("classic")
+        renderer = ReportRenderer("minimal")
         record = self._make_fake_record()
         layout = {"background_color": "#FFF3E0"}
         html = renderer.render(record, layout_config=layout)
@@ -282,7 +282,7 @@ class TestLayoutConfigRendering:
         """三种模板带 layout_config 都能正常渲染。"""
         record = self._make_fake_record()
         layout = {"primary_color": "#9C27B0", "font_title": "KaiTi"}
-        for tid in ("classic", "cartoon", "academic", "minimal"):
+        for tid in ("minimal", "cartoon", "python", "minimal"):
             renderer = ReportRenderer(tid)
             html = renderer.render(record, student_name="测试", layout_config=layout)
             assert isinstance(html, str)

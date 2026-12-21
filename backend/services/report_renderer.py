@@ -186,7 +186,7 @@ def list_templates() -> list[dict[str, Any]]:
                 with open(config_path, "r", encoding="utf-8") as f:
                     config = json.load(f)
                 templates.append({
-                    "id": config.get("id", entry.name),
+                    "id": config.get("id") or entry.name,
                     "name": config.get("name", entry.name),
                     "version": config.get("version", "1.0"),
                     "is_builtin": config.get("is_builtin", True),
@@ -194,6 +194,7 @@ def list_templates() -> list[dict[str, Any]]:
                     "thumbnail": config.get("thumbnail", ""),
                     "description": config.get("description", ""),
                     "page_size": config.get("page_size", "A4"),
+                    "category": config.get("category", "course"),
                 })
             except Exception as e:
                 log.warning("模板配置加载失败 %s: %s", entry.name, e)
@@ -212,7 +213,7 @@ def list_templates() -> list[dict[str, Any]]:
                 # 自定义模板的 id 可能冲突，加 is_builtin=false
                 config.setdefault("is_builtin", False)
                 templates.append({
-                    "id": config.get("id", entry.name),
+                    "id": config.get("id") or entry.name,
                     "name": config.get("name", entry.name),
                     "version": config.get("version", "1.0"),
                     "is_builtin": config.get("is_builtin", False),
@@ -220,6 +221,7 @@ def list_templates() -> list[dict[str, Any]]:
                     "thumbnail": config.get("thumbnail", ""),
                     "description": config.get("description", ""),
                     "page_size": config.get("page_size", "A4"),
+                    "category": config.get("category", "course"),
                 })
             except Exception as e:
                 log.warning("自定义模板加载失败 %s: %s", entry.name, e)
@@ -258,7 +260,7 @@ class ReportRenderer:
 
     def __init__(
         self,
-        template_id: str = "classic",
+        template_id: str = "minimal",
         config_override: dict | None = None,
     ):
         self.template_id = template_id
@@ -586,6 +588,46 @@ class ReportRenderer:
             has_code_images=bool(resolved_code_screenshots),
         )
 
+        # 模板驱动生成：若模板配置了 generation.items，把生成内容组装成按页结构。
+        # 旧模板（无 generation）不需要这些变量，保持其原有 ctx 不变。
+        from backend.services.template_generation import (
+            build_render_pages,
+            get_generation_config,
+            get_template_meta,
+        )
+
+        gen_cfg = get_generation_config(self.template_id)
+        gen_items = gen_cfg.get("items", [])
+        generated = _load_json(getattr(record, "generated_fields", None), {})
+        if not isinstance(generated, dict):
+            generated = {}
+        # 兼容：把旧的固定字段也并入，供 generation.key 使用固定字段名的模板
+        for alias, val in (
+            ("knowledge_points", kp),
+            ("content_items", content_items),
+            ("ability_improvement", record.ability_improvement or ""),
+            ("vocabulary", vocabulary or {}),
+            ("homework", homework or {}),
+            ("evaluation", record.evaluation or ""),
+        ):
+            generated.setdefault(alias, val)
+
+        def _images_for(key: str) -> list[str]:
+            return {
+                "effect_images": effect_images,
+                "works_images": ([resolved_works] if resolved_works else []) or effect_images,
+                "process_images": ([resolved_process] if resolved_process else []) or resolved_run_screenshots,
+                "run_images": resolved_run_screenshots or effect_images,
+                "code_images": resolved_code_screenshots,
+            }.get(key, effect_images)
+
+        ctx_images = {
+            (it.get("image_key") or it["key"]): _images_for(it.get("image_key") or "")
+            for it in gen_items if it["type"] == "images"
+        }
+        gen_pages = build_render_pages(self.template_id, generated, ctx_images)
+        meta = get_template_meta(self.template_id)
+
         # 模板上下文
         ctx = {
             "css_content": self.css_content,
@@ -614,6 +656,12 @@ class ReportRenderer:
             "effect_images": effect_images,
             # 每页文字密度档位（"" / density-compact / density-ultra）
             "density": density,
+            # 模板驱动生成：按页分组的内容项 + 元信息
+            "gen_pages": gen_pages,
+            "gen_items": gen_items,
+            "gen_subtitle": meta.get("subtitle", ""),
+            "gen_page_titles": meta.get("page_titles", {}),
+            "generated_fields": generated,
         }
 
         # 使用 Jinja2 渲染

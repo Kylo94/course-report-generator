@@ -68,6 +68,19 @@ class CourseLesson(Base):
         Text, nullable=False, default="[]", server_default="[]"
     )  # JSON list[str]
     content: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    # 结构化教案字段（由在线 PPT 讲义 AI 提炼而来）
+    objectives: Mapped[str] = mapped_column(
+        Text, nullable=False, default="[]", server_default="[]"
+    )  # JSON list[str] 学习目标
+    process: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    homework: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    vocabulary: Mapped[str] = mapped_column(
+        Text, nullable=False, default="[]", server_default="[]"
+    )  # JSON list[str]
+    exercises: Mapped[str] = mapped_column(
+        Text, nullable=False, default="[]", server_default="[]"
+    )  # JSON list[str]
+    source_path: Mapped[str | None] = mapped_column(String(512), nullable=True)
     default_showcase_image: Mapped[str | None] = mapped_column(String(512), nullable=True)
     default_process_image: Mapped[str | None] = mapped_column(String(512), nullable=True)
     source: Mapped[str] = mapped_column(

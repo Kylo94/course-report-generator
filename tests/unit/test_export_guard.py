@@ -44,6 +44,18 @@ class TestResolveStudentImages:
         assert works == "/api/assets/showcase/older.jpg"
         assert process == "/api/assets/bg2.png"
 
+    def test_student_showcase_map_is_read_without_explicit_photo(self):
+        """审查端未显式传 showcase_photo 时，也要能读到个人展示图。"""
+        batch = _batch(
+            works_image=None,
+            process_image=None,
+            student_showcase_photos='{"7": "/api/assets/showcase/works.jpg"}',
+            student_process_images='{"7": "/api/assets/process/p.jpg"}',
+        )
+        works, process = resolve_student_images(batch, 7)
+        assert works == "/api/assets/showcase/works.jpg"
+        assert process == "/api/assets/process/p.jpg"
+
     def test_broken_json_is_tolerated(self):
         batch = _batch(student_works_images="not-json", student_process_images="[]")
         works, process = resolve_student_images(batch, 7)
@@ -109,6 +121,18 @@ class TestCheckExport:
         codes = {i.code for i in result.issues}
         assert codes == {"missing_works_image", "missing_process_image"}
         assert "小明" in result.issues[0].message
+
+    def test_passes_with_personal_images_and_no_defaults(self):
+        """回归：个人图已设置时，默认图为空也应审查通过。"""
+        batch = _batch(
+            works_image=None,
+            process_image=None,
+            student_showcase_photos='{"7": "/api/assets/showcase/works.jpg"}',
+            student_process_images='{"7": "/api/assets/process/p.jpg"}',
+        )
+        result = check_export(batch, [7])
+        assert result.ok is True
+        assert result.issues == []
 
     def test_passes_with_screenshot_fallback_and_date(self):
         """回归：上传了运行效果/代码截图但没设默认图时不应被拦截。"""

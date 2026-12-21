@@ -92,7 +92,7 @@ async def ensure_default_preset(session: AsyncSession) -> dict[str, Any]:
             session,
             {
                 "name": DEFAULT_PRESET_NAME,
-                "template_id": "classic",
+                "template_id": "minimal",
                 "logo_enabled": True,
                 "logo_position": "top-right",
                 "logo_size": 40,

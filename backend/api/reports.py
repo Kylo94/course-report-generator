@@ -492,7 +492,7 @@ async def batch_delete_records(
 )
 async def export_report(
     record_id: int,
-    body: dict = Body(default={"template_id": "classic"}),
+    body: dict = Body(default={"template_id": "minimal"}),
     session: AsyncSession = Depends(get_session),
 ) -> dict:
     """导出指定报告为 PDF 文件。
@@ -503,7 +503,7 @@ async def export_report(
     - 保存到 data/reports/ 并返回下载路径
     - 同时将报告状态更新为 finalized
     """
-    template_id = body.get("template_id", "classic")
+    template_id = body.get("template_id", "minimal")
     layout_config = body.get("layout_config")
     output_dir = body.get("output_dir")
 
@@ -666,7 +666,7 @@ async def export_report(
 )
 async def export_report_word(
     record_id: int,
-    body: dict = Body(default={"template_id": "classic"}),
+    body: dict = Body(default={"template_id": "minimal"}),
     session: AsyncSession = Depends(get_session),
 ) -> dict:
     """导出指定课程报告为 .docx 文件。"""
@@ -690,7 +690,7 @@ async def export_report_word(
             student_name = student.name
 
     # 获取模板配置
-    template_id = body.get("template_id", "classic")
+    template_id = body.get("template_id", "minimal")
     layout_config = body.get("layout_config")
     output_dir = body.get("output_dir")
 
@@ -753,7 +753,7 @@ async def export_report_word(
 )
 async def export_report_word_stream(
     record_id: int,
-    body: dict = Body(default={"template_id": "classic"}),
+    body: dict = Body(default={"template_id": "minimal"}),
     session: AsyncSession = Depends(get_session),
 ) -> StreamingResponse:
     """导出指定课程报告为 .docx 文件（流式下载）。"""
@@ -771,7 +771,7 @@ async def export_report_word_stream(
         if student:
             student_name = student.name
 
-    template_id = body.get("template_id", "classic")
+    template_id = body.get("template_id", "minimal")
     layout_config = body.get("layout_config")
     template_config = None
     try:
@@ -973,22 +973,45 @@ async def batch_generate_reports(
     orchestrator = AIOrchestrator()
     shared = {}
     shared_error = None
-    if project_meta:
+    # 使用第一个学生作为"默认学生"（仅用于生成参数参考）
+    default_student_read = StudentRead(
+        id=students[0].id,
+        name=students[0].name,
+        gender=students[0].gender or "",
+        grade=students[0].grade or "",
+        base_level=students[0].base_level,
+        characteristics=students[0].characteristics or [],
+        parent_contact=students[0].parent_contact or "",
+        note=students[0].note or "",
+        class_id=students[0].class_id,
+        created_at=students[0].created_at,
+        updated_at=students[0].updated_at,
+    )
+
+    # 模板驱动生成：模板自带 generation.items 时，按模板提示词生成各项内容。
+    # 评价仍走下方 Step 5 的原逻辑（五维分数 + 课堂内容），不受模板提示词影响。
+    from backend.services.template_generation import is_template_driven
+    template_driven = is_template_driven(body.template_id)
+    if template_driven:
         try:
-            # 使用第一个学生作为"默认学生"（仅用于 homework_vocab 中的 level 参考）
-            default_student_read = StudentRead(
-                id=students[0].id,
-                name=students[0].name,
-                gender=students[0].gender or "",
-                grade=students[0].grade or "",
-                base_level=students[0].base_level,
-                characteristics=students[0].characteristics or [],
-                parent_contact=students[0].parent_contact or "",
-                note=students[0].note or "",
-                class_id=students[0].class_id,
-                created_at=students[0].created_at,
-                updated_at=students[0].updated_at,
+            shared = await orchestrator.generate_template_shared(
+                template_id=body.template_id,
+                project=None if body.is_no_code else project_meta,
+                default_student=default_student_read,
+                course_topic=course_topic,
+                course_description=body.course_description if body.is_no_code else "",
+                teacher_observation=body.teacher_observation,
+                course_stage=course_stage,
+                skip_code_analysis=bool(body.code_screenshots),
+                code_screenshots=body.code_screenshots,
+                existing_fields=(body.existing_content or {}).get("generated_fields") or {},
             )
+        except Exception as e:
+            log.exception("模板驱动生成失败: %s", e)
+            shared_error = str(e)
+
+    if not template_driven and project_meta:
+        try:
             if body.is_no_code:
                 shared = await orchestrator._generate_no_code_shared(
                     course_topic=course_topic,
@@ -1136,6 +1159,8 @@ async def batch_generate_reports(
             "content_items": json.dumps(shared.get("content_items", []), ensure_ascii=False),
             "homework": json.dumps(shared.get("homework", {}), ensure_ascii=False),
             "vocabulary": json.dumps(shared.get("vocabulary", {}), ensure_ascii=False),
+            "generated_fields": json.dumps(shared.get("generated_fields", {}), ensure_ascii=False)
+                if template_driven else None,
             "evaluations": json.dumps(evaluations_dict, ensure_ascii=False),
             "screenshot_paths": json.dumps(list(body.screenshot_paths), ensure_ascii=False),
             "run_screenshots": json.dumps(list(body.run_screenshots), ensure_ascii=False),
@@ -1153,14 +1178,6 @@ async def batch_generate_reports(
         batch = await batch_svc.create_batch_report(session, batch_data)
         batch_id = batch.id
         log.info("批量报告创建成功: id=%s class=%s", batch_id, klass.name)
-
-        # P2: 课程库自动登记（best-effort，失败绝不影响报告生成主流程）
-        try:
-            from backend.services.course_library import auto_register_from_batch
-
-            await auto_register_from_batch(session, batch)
-        except Exception as reg_err:  # noqa: BLE001
-            log.warning("课程库自动登记失败（不影响报告）: %s", reg_err)
     except Exception as e:
         log.exception("创建批量报告失败: %s", e)
 
@@ -1182,6 +1199,7 @@ async def batch_generate_reports(
                 content_items=json.dumps(shared.get("content_items", []), ensure_ascii=False),
                 vocabulary=json.dumps(shared.get("vocabulary", {}), ensure_ascii=False),
                 homework=json.dumps(shared.get("homework", {}), ensure_ascii=False),
+                generated_fields=json.dumps(shared.get("generated_fields", {}), ensure_ascii=False),
                 logo_config=json.dumps(_resolve_logo_config(body.template_id), ensure_ascii=False),
                 teacher_observation=body.teacher_observation or "",
                 observations=json.dumps(body.observations or {}, ensure_ascii=False),
@@ -1360,7 +1378,7 @@ async def preview_report(
     """预览报告 HTML，支持传递 layout_config 即时生效。
 
     POST body 可选字段:
-      - template_id (str): 默认 "classic"
+      - template_id (str): 默认 "minimal"
       - layout_config (dict): 布局覆盖（与 LayoutConfigSchema 一致）
       - screenshot_paths (list[str]): 覆盖截图路径（不传则使用数据库记录中的截图）
 
@@ -1368,7 +1386,7 @@ async def preview_report(
     """
     import json as _json
 
-    template_id = body.get("template_id", "classic")
+    template_id = body.get("template_id", "minimal")
     layout_config = body.get("layout_config")
     body_screenshots = body.get("screenshot_paths")
 
@@ -1598,6 +1616,7 @@ async def list_drafts(
     status: str | None = Query(None, description="按状态过滤"),
     keyword: str | None = Query(None, description="按课程名搜索"),
     template_id: str | None = Query(None, description="按模板过滤"),
+    report_type: str | None = Query(None, description="报告类型: course=课程报告 / stage=阶段报告"),
     date_from: str | None = Query(None, description="上课日期起 YYYY-MM-DD"),
     date_to: str | None = Query(None, description="上课日期止 YYYY-MM-DD"),
     sort_by: str = Query("updated_at", description="排序字段: updated_at/created_at/course_date/student_count"),
@@ -1612,9 +1631,13 @@ async def list_drafts(
     导致第 2 页起没有数据。此接口在服务端统一排序分页。
     """
     from backend.models import BatchReport, CourseRecord, Student as StudentModel
+    from backend.models.stage_report import StageReport
     from backend.services import batch_reports as _batch_svc
 
-    # ---- 1. 查询 BatchReport ----
+    _want_course = report_type in (None, "", "course")
+    _want_stage = report_type in (None, "", "stage")
+
+    # ---- 1. 查询 BatchReport（课程报告）----
     bq = select(BatchReport)
     if class_id is not None:
         bq = bq.where(BatchReport.class_id == class_id)
@@ -1633,8 +1656,8 @@ async def list_drafts(
     if date_to:
         bq = bq.where(BatchReport.course_date <= date_to)
 
-    batch_result = await session.execute(bq)
-    batches = list(batch_result.scalars().all())
+    batch_result = await session.execute(bq) if _want_course else None
+    batches = list(batch_result.scalars().all()) if batch_result else []
 
     # ---- 2. 查询 CourseRecord ----
     rq = select(CourseRecord)
@@ -1653,8 +1676,8 @@ async def list_drafts(
     if date_to:
         rq = rq.where(CourseRecord.course_date <= date_to)
 
-    record_result = await session.execute(rq)
-    records = list(record_result.scalars().all())
+    record_result = await session.execute(rq) if _want_course else None
+    records = list(record_result.scalars().all()) if record_result else []
 
     batch_dicts = [_batch_svc.to_list_dict(b) for b in batches]
     for d in batch_dicts:
@@ -1686,8 +1709,100 @@ async def list_drafts(
             if cid:
                 d["class_name"] = class_map.get(cid, "-")
 
+    # ---- 2.5 查询 StageReport（阶段报告）→ 按「班级 + 阶段」聚合为班级批次 ----
+    # 与课程报告的 batch_reports 对齐：报告记录里一条 = 一个班级一个阶段，
+    # 能看到班里每个人（students 明细），并能整批导出。底层仍是 stage_reports
+    # 一人一条存储，这里只做展示层聚合，不改数据结构、无需数据迁移。
+    stage_dicts: list[dict] = []
+    if _want_stage:
+        sq = select(StageReport)
+        if class_id is not None:
+            sq = sq.where(StageReport.class_id == class_id)
+        if status:
+            sq = sq.where(StageReport.status == status)
+        if template_id:
+            sq = sq.where(StageReport.template_id == template_id)
+        if keyword:
+            kw = f"%{keyword}%"
+            sq = sq.where(StageReport.period_label.ilike(kw))
+        if date_from:
+            sq = sq.where(StageReport.updated_at >= date_from)
+        if date_to:
+            sq = sq.where(StageReport.updated_at <= date_to + " 23:59:59")
+        stage_result = await session.execute(sq)
+        stage_records = list(stage_result.scalars().all())
+
+        # 批量取学生/班级名
+        stu_ids = {r.student_id for r in stage_records}
+        cls_ids = {r.class_id for r in stage_records}
+        stu_map: dict[int, str] = {}
+        cls_map: dict[int, str] = {}
+        if stu_ids:
+            for s in (await session.execute(
+                select(StudentModel).where(StudentModel.id.in_(stu_ids))
+            )).scalars().all():
+                stu_map[s.id] = s.name
+        if cls_ids:
+            from backend.models import Class as ClassModel
+            for c in (await session.execute(
+                select(ClassModel).where(ClassModel.id.in_(cls_ids))
+            )).scalars().all():
+                cls_map[c.id] = c.name
+
+        # 按 (class_id, period_label) 分组
+        groups: dict[tuple[int, str], list] = {}
+        for sr in stage_records:
+            key = (sr.class_id, (sr.period_label or "").strip())
+            groups.setdefault(key, []).append(sr)
+
+        for (cid, period), group in groups.items():
+            period_text = period or "阶段报告"
+            class_name = cls_map.get(cid, "")
+            # 明细：班里每个人（供「查看」与批量导出勾选）
+            students: list[dict] = []
+            for sr in group:
+                try:
+                    lessons = json.loads(sr.lessons_snapshot or "[]")
+                except (ValueError, TypeError):
+                    lessons = []
+                students.append({
+                    "id": sr.student_id,
+                    "name": stu_map.get(sr.student_id, ""),
+                    "report_id": sr.id,
+                    "lesson_count": len(lessons),
+                    "evaluation": (sr.evaluation or "")[:220],
+                    "status": sr.status,
+                })
+            students.sort(key=lambda s: s["name"])
+            # 批次状态：全部已导出才算 finalized，否则 draft
+            statuses = {sr.status for sr in group}
+            batch_status = "finalized" if statuses == {"finalized"} else "draft"
+            latest = max((sr.updated_at for sr in group if sr.updated_at), default=None)
+            created = min((sr.created_at for sr in group if sr.created_at), default=None)
+            sd = {
+                "id": min(sr.id for sr in group),          # 稳定代表 id（用于排序兜底）
+                "class_id": cid,
+                "class_name": class_name,
+                "period_label": period,
+                "course_topic": f"【阶段报告】{period_text} · {class_name}",
+                "course_date": latest.strftime("%Y-%m-%d") if latest else "",
+                "student_count": len(group),
+                "showcase_count": 0,
+                "lesson_count": max((s["lesson_count"] for s in students), default=0),
+                "template_id": next((sr.template_id for sr in group if sr.template_id), "stage_default"),
+                "status": batch_status,
+                "created_at": created,
+                "updated_at": latest,
+                "report_ids": [sr.id for sr in group],
+                "students": students,
+                "_type": "stage",
+                # 复合 key：一班一阶段唯一，避免与 batch_/record_ 撞键
+                "rowKey": f"stage_{cid}_{period}",
+            }
+            stage_dicts.append(sd)
+
     # ---- 3. 合并 + 全局排序 + 分页 ----
-    merged = batch_dicts + record_dicts
+    merged = batch_dicts + record_dicts + stage_dicts
 
     # 排序字段映射：记录里没有的字段（student_count for record）按 -1/"" 兜底，
     # 让两类报告在同一排序下都给出稳定结果

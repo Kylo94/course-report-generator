@@ -23,7 +23,8 @@ async def _seed_batch(db_session, **overrides):
         "course_topic": "机器人编程",
         "course_date": "2026-12-19",
         "project_folder": "",
-        "template_id": "report_v2",
+        # report_v2 模板已删除，改用现存的 python 模板（导出流程对模板无特殊依赖）
+        "template_id": "python",
         "evaluations": '{"' + str(student.id) + '": {"name": "小明", "evaluation": "表现很好"}}',
         "works_image": "/api/assets/bg1.png",
         "process_image": "/api/assets/bg2.png",

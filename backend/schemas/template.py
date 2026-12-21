@@ -52,3 +52,5 @@ class TemplateListItem(BaseModel):
     thumbnail: str
     description: str
     page_size: str
+    # 模板分类：course=课程报告模板，stage=阶段报告模板
+    category: str = "course"

@@ -17,7 +17,7 @@ class BatchGenerateRequest(BaseModel):
     teacher_observation: str = ""  # 全局观察（兜底）
     observations: dict[int, str] = {}  # 逐学生观察，key=student_id
     excluded_student_ids: list[int] = []  # 未到课学生 ID，不生成这些学生的报告
-    template_id: str = "classic"
+    template_id: str = "minimal"
     output_dir: str | None = None
     auto_export: bool = False
     screenshot_paths: list[str] = []

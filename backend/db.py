@@ -171,6 +171,43 @@ async def _migrate_schema() -> None:
             await conn.execute(
                 sa.text("ALTER TABLE classes ADD COLUMN teacher_id INTEGER")
             )
+
+        # 模板驱动生成：batch_reports 增加 generated_fields 列（JSON dict）
+        if not await conn.run_sync(_has_column, "batch_reports", "generated_fields"):
+            _log.info("迁移数据库: 添加 batch_reports.generated_fields 列")
+            await conn.execute(
+                sa.text("ALTER TABLE batch_reports ADD COLUMN generated_fields TEXT")
+            )
+
+        # 阶段报告模板：为历史 stage_reports 增加 template_id 列
+        if not await conn.run_sync(_has_column, "stage_reports", "template_id"):
+            _log.info("迁移数据库: 添加 stage_reports.template_id 列")
+            await conn.execute(
+                sa.text("ALTER TABLE stage_reports ADD COLUMN template_id VARCHAR(64) NOT NULL DEFAULT 'stage_default'")
+            )
+
+        # 班级预设课程报告模板：生成课程报告时直接采用，无需每次手动选择
+        if not await conn.run_sync(_has_column, "classes", "preset_template_id"):
+            _log.info("迁移数据库: 添加 classes.preset_template_id 列")
+            await conn.execute(
+                sa.text("ALTER TABLE classes ADD COLUMN preset_template_id VARCHAR(64)")
+            )
+
+        # 课程库结构化教案字段（在线 PPT 讲义 AI 提炼）
+        for _col, _ddl in (
+            ("objectives", "TEXT NOT NULL DEFAULT '[]'"),
+            ("process", "TEXT NOT NULL DEFAULT ''"),
+            ("homework", "TEXT NOT NULL DEFAULT ''"),
+            ("vocabulary", "TEXT NOT NULL DEFAULT '[]'"),
+            ("exercises", "TEXT NOT NULL DEFAULT '[]'"),
+            ("source_path", "VARCHAR(512)"),
+        ):
+            if not await conn.run_sync(_has_column, "course_lessons", _col):
+                _log.info("迁移数据库: 添加 course_lessons.%s 列", _col)
+                await conn.execute(
+                    sa.text(f"ALTER TABLE course_lessons ADD COLUMN {_col} {_ddl}")
+                )
+
         # 回填：老学生的主班进 student_classes（幂等）
         await conn.execute(sa.text("""
             INSERT INTO student_classes (student_id, class_id, is_primary, left_at)

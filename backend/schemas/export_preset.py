@@ -13,7 +13,7 @@ _ALLOWED_POSITIONS = {
 
 class ExportPresetBase(BaseModel):
     name: str = Field(min_length=1, max_length=64)
-    template_id: str = "classic"
+    template_id: str = "minimal"
     background_color: str | None = None
     background_image: str | None = None
     logo_enabled: bool = True

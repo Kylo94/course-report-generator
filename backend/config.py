@@ -97,7 +97,9 @@ class ImageConvertConfig(BaseModel):
 
 
 class ReportConfig(BaseModel):
-    default_template: str = "classic"
+    default_template: str = "minimal"
+    # 最近使用的课程报告模板 ID（最近的排在最前），用于创建报告时的快捷候选
+    recent_template_ids: list[str] = Field(default_factory=list)
     # P4: 一次导出同时生成的格式（至少一种；word/pdf/long）
     export_formats: list[str] = Field(default_factory=lambda: ["pdf", "word"])
     # 输出目录（报告产物）
@@ -476,6 +478,17 @@ def apply_user_settings(settings: Settings, user_data: dict[str, Any]) -> None:
         settings.report.default_project_dir = user_data["default_project_dir"]
     if "default_template_id" in user_data:
         settings.report.default_template = user_data["default_template_id"]
+    if "recent_template_ids" in user_data:
+        ids = user_data["recent_template_ids"]
+        if isinstance(ids, list):
+            # 去重保序，最多保留 8 个
+            seen: set[str] = set()
+            recent: list[str] = []
+            for tid in ids:
+                if isinstance(tid, str) and tid and tid not in seen:
+                    seen.add(tid)
+                    recent.append(tid)
+            settings.report.recent_template_ids = recent[:8]
     if "export_formats" in user_data:
         formats = user_data["export_formats"]
         if isinstance(formats, list) and formats:
@@ -509,6 +522,7 @@ def _collect_user_data(settings: Settings) -> dict[str, Any]:
         "custom_output_dir": settings.report.custom_output_dir or "",
         "default_project_dir": settings.report.default_project_dir or "",
         "default_template_id": settings.report.default_template or "",
+        "recent_template_ids": list(settings.report.recent_template_ids),
         "export_formats": list(settings.report.export_formats or ["pdf", "word"]),
         "image_dpi": settings.image.dpi,
         "image_quality": settings.image.quality,

@@ -38,6 +38,7 @@ class SettingsUpdate(BaseModel):
     image_enabled: bool | None = None
     auto_save_interval_seconds: int | None = Field(default=None, ge=5, le=600)
     default_template_id: str | None = Field(default=None, max_length=100)
+    recent_template_ids: list[str] | None = None
     export_formats: list[str] | None = None
     app_mode: Literal["personal", "campus"] | None = None
     current_teacher_id: int | None = None

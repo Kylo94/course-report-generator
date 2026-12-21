@@ -61,7 +61,8 @@ Router.register('dashboard', 'view-dashboard');
 Router.register('drafts', 'view-drafts');
 Router.register('students', 'view-students');
 Router.register('growth', 'view-growth');
-Router.register('classes', 'view-classes');
+// 班级管理已并入「教师与班级」页的班级 tab；#classes 保留为兼容路由，重定向过去
+Router.register('classes', 'view-teachers');
 Router.register('teachers', 'view-teachers');
 Router.register('courses', 'view-courses');
 Router.register('templates', 'view-templates');

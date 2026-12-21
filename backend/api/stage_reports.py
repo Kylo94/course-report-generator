@@ -40,7 +40,7 @@ async def _render_one(session: AsyncSession, report_id: int) -> tuple[dict, str]
         student_name=student.name if student else "",
         class_name=klass.name if klass else "",
     )
-    return data, render_stage_report(data)
+    return data, render_stage_report(data, data.get("template_id"))
 
 
 @router.post("/generate", response_model=dict, summary="按班级生成阶段性报告")
@@ -56,9 +56,18 @@ async def generate_stage_reports(
             limit=body.limit,
             use_ai=body.use_ai,
             student_ids=body.student_ids,
+            template_id=body.template_id,
         )
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e)) from e
+    return {"items": items, "total": len(items)}
+
+
+@router.get("/templates/list", response_model=dict, summary="列出阶段报告可用模板")
+async def list_stage_templates() -> dict:
+    from backend.services.stage_report_renderer import list_stage_templates as _list
+
+    items = _list()
     return {"items": items, "total": len(items)}
 
 
@@ -66,10 +75,11 @@ async def generate_stage_reports(
 async def list_stage_reports(
     class_id: int | None = Query(None),
     student_id: int | None = Query(None),
+    period_label: str | None = Query(None),
     session: AsyncSession = Depends(get_session),
 ) -> dict:
     items = await stage_svc.list_stage_reports(
-        session, class_id=class_id, student_id=student_id
+        session, class_id=class_id, student_id=student_id, period_label=period_label
     )
     return {"items": items, "total": len(items)}
 
@@ -102,6 +112,19 @@ async def update_stage_report(
     return StageReportRead(**data[0])
 
 
+@router.delete("/{report_id}", response_model=dict, summary="删除阶段性报告")
+async def delete_stage_report(
+    report_id: int, session: AsyncSession = Depends(get_session)
+) -> dict:
+    try:
+        record = await stage_svc.get_stage_report(session, report_id)
+    except stage_svc.StageReportNotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+    await session.delete(record)
+    await session.commit()
+    return {"deleted": 1}
+
+
 @router.post("/{report_id}/regenerate-evaluation", response_model=dict, summary="重生成阶段评价")
 async def regenerate_evaluation(
     report_id: int, session: AsyncSession = Depends(get_session)
@@ -131,8 +154,26 @@ async def export_stage_report(
     data, html = await _render_one(session, report_id)
 
     settings = get_settings()
-    output_dir = Path(body.get("output_dir") or settings.report.output_dir)
+    # 与课程报告共用同一导出根目录（custom_output_dir 优先），放到
+    # {日期}_{班级}/阶段报告/ 子目录，方便在课程报告导出位置一并找到。
+    from backend.config import PROJECT_ROOT
+
+    base_str = (
+        body.get("output_dir")
+        or settings.report.custom_output_dir
+        or settings.report.output_dir
+    )
+    base_dir = Path(base_str)
+    if not base_dir.is_absolute():
+        base_dir = PROJECT_ROOT / base_str
+
+    # 日期取报告更新时间（无单独上课日期），格式 YYYY-MM-DD
+    updated = data.get("updated_at")
+    date_part = updated.strftime("%Y-%m-%d") if updated else datetime.now(UTC).strftime("%Y-%m-%d")
+    class_part = _safe_name(data["class_name"])
+    output_dir = base_dir / f"{date_part}_{class_part}" / "阶段报告"
     output_dir.mkdir(parents=True, exist_ok=True)
+
     timestamp = datetime.now(UTC).strftime("%Y%m%d_%H%M%S")
     filename = (
         f"阶段报告_{_safe_name(data['class_name'])}_{_safe_name(data['student_name'])}"
@@ -145,7 +186,14 @@ async def export_stage_report(
         )
     except PDFGenerationError as e:
         raise HTTPException(status_code=500, detail=f"PDF 生成失败: {e}") from e
-    return {"pdf_path": f"/api/reports/pdf/{filename}", "filename": filename, "path": str(path)}
+    # 导出后标记为已导出（与课程报告状态语义一致）
+    await stage_svc.update_stage_report(session, report_id, {"status": "finalized"})
+    return {
+        "pdf_path": f"/api/reports/pdf/{filename}",
+        "filename": filename,
+        "path": str(path),
+        "output_dir": str(output_dir),
+    }
 
 
 @router.post("/export-class", response_model=dict, summary="按班级批量导出阶段性报告")
@@ -174,6 +222,8 @@ async def export_stage_class(
                 "student_name": report["student_name"],
                 "pdf_path": result["pdf_path"],
                 "filename": result["filename"],
+                "path": result["path"],
+                "output_dir": result["output_dir"],
             })
         except Exception as e:
             log.exception("阶段报告批量导出失败: id=%s", report["id"])

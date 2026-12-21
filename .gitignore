@@ -82,7 +82,12 @@ data/assets/*
 !data/assets/.gitkeep
 data/backups/*
 !data/backups/.gitkeep
+data/archives/*
+!data/archives/.gitkeep
 data/showcase/*
+# 课程库抓取/提炼中间产物（体积大，本地生成，不入库）
+data/course_import/*
+# 课程模板是用户本地资产，随本机数据保留，不入库
 data/custom_templates/*
 data/git-snapshots/*
 data/code-header-backups/*

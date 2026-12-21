@@ -212,6 +212,10 @@ async def get_lesson(session, lesson_id: int) -> CourseLesson:
     return ls
 
 
+# 课程节里以 JSON 数组存储的字段
+_LIST_FIELDS = ("knowledge_points", "objectives", "vocabulary", "exercises")
+
+
 async def create_lesson(
     session,
     *,
@@ -219,6 +223,12 @@ async def create_lesson(
     name: str,
     knowledge_points: list[str] | None = None,
     content: str = "",
+    objectives: list[str] | None = None,
+    process: str = "",
+    homework: str = "",
+    vocabulary: list[str] | None = None,
+    exercises: list[str] | None = None,
+    source_path: str | None = None,
     default_showcase_image: str | None = None,
     default_process_image: str | None = None,
     source: str = "manual",
@@ -244,6 +254,12 @@ async def create_lesson(
         name=name,
         knowledge_points=_dump_kps(knowledge_points or []),
         content=content,
+        objectives=_dump_kps(objectives or []),
+        process=process,
+        homework=homework,
+        vocabulary=_dump_kps(vocabulary or []),
+        exercises=_dump_kps(exercises or []),
+        source_path=source_path,
         default_showcase_image=default_showcase_image,
         default_process_image=default_process_image,
         source=source,
@@ -257,8 +273,10 @@ async def create_lesson(
 
 async def update_lesson(session, lesson_id: int, payload: dict) -> CourseLesson:
     ls = await get_lesson(session, lesson_id)
-    if "knowledge_points" in payload and isinstance(payload["knowledge_points"], list):
-        payload["knowledge_points"] = _dump_kps(payload["knowledge_points"])
+    payload = dict(payload)
+    for key in _LIST_FIELDS:
+        if key in payload and isinstance(payload[key], list):
+            payload[key] = _dump_kps(payload[key])
     for key, value in payload.items():
         if value is not None:
             setattr(ls, key, value)
@@ -507,3 +525,180 @@ async def ai_parse_lesson(folder: str | None = None, text: str | None = None) ->
         if folder:
             name = Path(folder).name
     return {"name": name, "knowledge_points": kps[:10]}
+
+
+# ---------- 结构化讲义批量导入 ----------
+async def import_refined_lessons(
+    session, course_type: str, lessons: list[dict], clear_subject: bool = False
+) -> dict:
+    """把 AI 提炼后的讲义批量导入课程库。
+
+    层级映射：stage(课程体系) › chapter(单元/主题) › lesson(课)。
+    按 (course_type, stage, chapter) 幂等复用已有的阶段/章；节按 chapter+name 去重。
+    clear_subject=True 时先清空该 course_type 的所有数据。
+    """
+    counts = {"stages": 0, "chapters": 0, "lessons": 0, "skipped": 0}
+
+    if clear_subject:
+        # 找到该 course_type 的阶段，级联删章、节
+        stage_ids = (
+            await session.execute(
+                select(CourseStage.id).where(CourseStage.course_type == course_type)
+            )
+        ).scalars().all()
+        for sid in stage_ids:
+            chapter_ids = (
+                await session.execute(
+                    select(CourseChapter.id).where(CourseChapter.stage_id == sid)
+                )
+            ).scalars().all()
+            for cid in chapter_ids:
+                await session.execute(
+                    sa_delete(CourseLesson).where(CourseLesson.chapter_id == cid)
+                )
+            await session.execute(
+                sa_delete(CourseChapter).where(CourseChapter.stage_id == sid)
+            )
+        await session.execute(
+            sa_delete(CourseStage).where(CourseStage.course_type == course_type)
+        )
+        await session.commit()
+        log.info("导入前已清空课程类型: %s", course_type)
+
+    # 缓存 stage/chapter
+    stage_cache: dict[str, CourseStage] = {}
+    chapter_cache: dict[tuple[int, str], CourseChapter] = {}
+
+    for item in lessons:
+        stage_name = (item.get("stage") or "未分组").strip() or "未分组"
+        chapter_name = (item.get("chapter") or "未分组").strip() or "未分组"
+        name = (item.get("name") or item.get("lesson") or "未命名课程").strip()
+        if not name:
+            counts["skipped"] += 1
+            continue
+
+        # 阶段
+        st = stage_cache.get(stage_name)
+        if st is None:
+            st = await session.scalar(
+                select(CourseStage).where(
+                    CourseStage.course_type == course_type, CourseStage.name == stage_name
+                )
+            )
+            if st is None:
+                st = CourseStage(
+                    course_type=course_type, name=stage_name, sort_order=len(stage_cache)
+                )
+                session.add(st)
+                await session.flush()
+                counts["stages"] += 1
+            stage_cache[stage_name] = st
+
+        # 章
+        ckey = (st.id, chapter_name)
+        ch = chapter_cache.get(ckey)
+        if ch is None:
+            ch = await session.scalar(
+                select(CourseChapter).where(
+                    CourseChapter.stage_id == st.id, CourseChapter.name == chapter_name
+                )
+            )
+            if ch is None:
+                ch = CourseChapter(stage_id=st.id, name=chapter_name, sort_order=0)
+                session.add(ch)
+                await session.flush()
+                counts["chapters"] += 1
+            chapter_cache[ckey] = ch
+
+        # 节去重
+        exists = await session.scalar(
+            select(CourseLesson).where(
+                CourseLesson.chapter_id == ch.id, CourseLesson.name == name
+            )
+        )
+        if exists is not None:
+            counts["skipped"] += 1
+            continue
+
+        ls = CourseLesson(
+            chapter_id=ch.id,
+            name=name,
+            knowledge_points=_dump_kps(item.get("knowledge_points") or []),
+            objectives=_dump_kps(item.get("objectives") or []),
+            process=item.get("process") or "",
+            homework=item.get("homework") or "",
+            vocabulary=_dump_kps(item.get("vocabulary") or []),
+            exercises=_dump_kps(item.get("exercises") or []),
+            source_path=item.get("source_path") or None,
+            content=item.get("content") or "",
+            source="ai",
+            sort_order=0,
+        )
+        session.add(ls)
+        counts["lessons"] += 1
+
+    await session.commit()
+    log.info("结构化讲义导入完成: %s -> %s", course_type, counts)
+    return counts
+
+
+# ---------- 完整课程树（卡片式 UI） ----------
+async def get_course_tree(session) -> dict:
+    """一次性返回全部阶段/章/节，供卡片式 UI 无需逐层请求。"""
+    stages = (
+        await session.execute(
+            select(CourseStage).order_by(CourseStage.course_type, CourseStage.sort_order, CourseStage.id)
+        )
+    ).scalars().all()
+    chapters = (
+        await session.execute(
+            select(CourseChapter).order_by(CourseChapter.sort_order, CourseChapter.id)
+        )
+    ).scalars().all()
+    lessons = (
+        await session.execute(
+            select(CourseLesson).order_by(CourseLesson.sort_order, CourseLesson.id)
+        )
+    ).scalars().all()
+
+    chapters_by_stage: dict[int, list] = {}
+    for ch in chapters:
+        chapters_by_stage.setdefault(ch.stage_id, []).append(ch)
+    lessons_by_chapter: dict[int, list] = {}
+    for ls in lessons:
+        lessons_by_chapter.setdefault(ls.chapter_id, []).append(ls)
+
+    types: dict[str, list] = {}
+    total = 0
+    for st in stages:
+        st_chapters = []
+        for ch in chapters_by_stage.get(st.id, []):
+            ch_lessons = []
+            for ls in lessons_by_chapter.get(ch.id, []):
+                ch_lessons.append({
+                    "id": ls.id,
+                    "name": ls.name,
+                    "knowledge_points": _parse_kps(ls.knowledge_points),
+                    "objectives": _parse_kps(getattr(ls, "objectives", None)),
+                    "process": getattr(ls, "process", "") or "",
+                    "homework": getattr(ls, "homework", "") or "",
+                    "vocabulary": _parse_kps(getattr(ls, "vocabulary", None)),
+                    "exercises": _parse_kps(getattr(ls, "exercises", None)),
+                    "source_path": getattr(ls, "source_path", None),
+                    "default_showcase_image": ls.default_showcase_image,
+                    "default_process_image": ls.default_process_image,
+                    "source": ls.source,
+                })
+                total += 1
+            st_chapters.append({"id": ch.id, "name": ch.name, "lessons": ch_lessons})
+        types.setdefault(st.course_type, []).append({
+            "id": st.id,
+            "name": st.name,
+            "course_type": st.course_type,
+            "chapters": st_chapters,
+        })
+
+    return {
+        "types": [{"name": name, "stages": sts} for name, sts in types.items()],
+        "total_lessons": total,
+    }

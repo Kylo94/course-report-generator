@@ -11,11 +11,22 @@ from typing import Any
 
 from backend.services.report_renderer import CUSTOM_TEMPLATES_DIR, TEMPLATES_DIR, get_template_config, list_templates
 
-# 内置模板 ID（不可删除/覆盖）
-BUILTIN_TEMPLATES = {"classic", "academic", "cartoon", "科技前沿", "python", "report_v2"}
+# 内置模板 ID（不可删除/覆盖）：课程报告 3 个 + 阶段报告 1 个
+# 其余主题模板（python/小颗粒/大颗粒/Scratch/无人机/3D打印/机器人）已归入「我的模板」，可编辑可删除
+BUILTIN_TEMPLATES = {
+    "科技前沿", "minimal", "cartoon",
+    "stage_default",
+}
 
 # 上传限制
 MAX_UPLOAD_SIZE = 5 * 1024 * 1024  # 5MB
+
+# 可编辑的主题字段（阶段模板预览也用同一套）
+THEME_KEYS = {
+    "primary_color", "secondary_color", "font_title", "font_body",
+    "font_size_title", "font_size_body", "background_color", "background_image",
+    "page_margin_top", "page_margin_bottom", "page_margin_left", "page_margin_right",
+}
 
 
 class TemplateError(Exception):
@@ -71,6 +82,8 @@ def create_template(
     description: str,
     base_template_id: str,
     theme_overrides: dict | None = None,
+    report_title: str | None = None,
+    generation: dict | None = None,
 ) -> dict[str, Any]:
     """创建自定义模板（克隆自指定模板）。
 
@@ -150,9 +163,30 @@ def create_template(
         "parent_template": base_template_id,
         "thumbnail": "",
         "description": description or "",
+        "category": base_config.get("category", "course"),
         "theme": merged_theme,
         "page_size": page_size,
     }
+
+    # 阶段报告标题：创建时可指定，否则继承基础模板
+    if base_config.get("category") == "stage" or report_title:
+        config["report_title"] = (
+            report_title or base_config.get("report_title") or "阶段性课程学习报告"
+        )
+
+    # 模板驱动生成配置：克隆自基础模板，供自定义模板继续编辑各项提示词
+    for inherit_key in ("generation", "subtitle", "page_titles"):
+        if inherit_key in base_config:
+            config[inherit_key] = base_config[inherit_key]
+
+    # 创建时直接修改过生成项/提示词：覆盖继承的配置
+    if isinstance(generation, dict) and isinstance(generation.get("items"), list):
+        from backend.services.template_generation import _normalize_item
+        items = [norm for raw in generation["items"] if (norm := _normalize_item(raw))]
+        gen = {"items": items}
+        if isinstance(generation.get("fixed_values"), dict):
+            gen["fixed_values"] = generation["fixed_values"]
+        config["generation"] = gen
 
     # 复制 Logo 配置从基础模板
     if "logo_config" in base_config:
@@ -182,6 +216,7 @@ def create_template(
         "thumbnail": "",
         "description": description or "",
         "page_size": page_size,
+        "category": base_config.get("category", "course"),
     }
 
 
@@ -220,6 +255,8 @@ def update_template_config(
         config["description"] = updates.get("description", "")
     if "page_size" in updates:
         config["page_size"] = updates["page_size"]
+    if "report_title" in updates and updates["report_title"] is not None:
+        config["report_title"] = updates["report_title"]
 
     # 更新 theme 子字段
     theme = config.setdefault("theme", {})
@@ -254,6 +291,28 @@ def update_template_config(
             config["logo_data_uri"] = updates["logo_data_uri"]
         else:
             config.pop("logo_data_uri", None)
+
+    # 更新模板驱动的生成配置（generation.items + fixed_values）
+    if "generation" in updates and isinstance(updates["generation"], dict):
+        from backend.services.template_generation import _normalize_item
+
+        gen_in = updates["generation"]
+        raw_items = gen_in.get("items")
+        if isinstance(raw_items, list):
+            items = [norm for raw in raw_items if (norm := _normalize_item(raw))]
+            gen = config.setdefault("generation", {})
+            gen["items"] = items
+            fixed = gen_in.get("fixed_values")
+            if isinstance(fixed, dict):
+                gen["fixed_values"] = fixed
+            elif "fixed_values" in gen:
+                gen.pop("fixed_values", None)
+
+    # 更新副标题 / 分页标题（数据驱动渲染用）
+    if "subtitle" in updates:
+        config["subtitle"] = updates["subtitle"]
+    if "page_titles" in updates and isinstance(updates["page_titles"], dict):
+        config["page_titles"] = {str(k): str(v) for k, v in updates["page_titles"].items()}
 
     with open(config_path, "w", encoding="utf-8") as f:
         json.dump(config, f, ensure_ascii=False, indent=2)
@@ -385,6 +444,7 @@ def upload_template(zip_bytes: bytes) -> dict[str, Any]:
         "thumbnail": config.get("thumbnail", ""),
         "description": config.get("description", ""),
         "page_size": config.get("page_size", "A4"),
+        "category": config.get("category", "course"),
     }
 
 
@@ -399,6 +459,35 @@ def render_template_preview(template_id: str, theme_overrides: dict | None = Non
 
     _tpl_id = template_id  # 解决类作用域闭包问题
 
+    # 阶段模板走阶段渲染器，才能正确预览课程表 / 评价 / 家长反馈与自定义标题
+    try:
+        preview_config = get_template_config(template_id)
+    except Exception as e:
+        raise TemplateNotFoundError(str(e)) from e
+    if preview_config.get("category") == "stage":
+        from backend.services.stage_report_renderer import render_stage_preview
+
+        override: dict[str, Any] = {}
+        if theme_overrides:
+            theme = {
+                k: v for k, v in theme_overrides.items()
+                if k in THEME_KEYS and v is not None
+            }
+            if theme:
+                override["theme"] = theme
+            if theme_overrides.get("report_title"):
+                override["report_title"] = theme_overrides["report_title"]
+            if "logo_data_uri" in theme_overrides:
+                override["logo_data_uri"] = theme_overrides["logo_data_uri"]
+            logo_cfg: dict[str, Any] = {}
+            if theme_overrides.get("logo_size") is not None:
+                logo_cfg["size"] = theme_overrides["logo_size"]
+            if theme_overrides.get("logo_margin") is not None:
+                logo_cfg["margin"] = theme_overrides["logo_margin"]
+            if logo_cfg:
+                override["logo_config"] = logo_cfg
+        return render_stage_preview(template_id, override)
+
     try:
         renderer = ReportRenderer(template_id)
     except RendererTemplateNotFoundError as e:
@@ -408,6 +497,8 @@ def render_template_preview(template_id: str, theme_overrides: dict | None = Non
     if theme_overrides:
         theme = renderer.config.setdefault("theme", {})
         for key, value in theme_overrides.items():
+            if key == "report_title":  # 阶段标题不属于课程模板 theme
+                continue
             if value is not None:
                 theme[key] = value
         # 单独处理 logo_data_uri

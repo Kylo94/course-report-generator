@@ -18,79 +18,57 @@ const TemplateManagerView = {
       </div>
 
       <el-alert
-        title="模板 = 报告的版式 + 外观方案（字体 / 颜色 / 背景 / Logo / 边距）。想换一套外观，就新建或切换模板；报告工作台右侧可直接选模板。"
+        title="这里只展示「我的模板」。点击「创建模板」可从内置模板（课程报告 / 阶段总结）中选择基础样式，选中即可预览，再按需调整标题、生成项与外观。"
         type="info" :closable="false" show-icon style="margin-bottom:16px;"
       />
-      <div style="color:#909399;font-size:12px;margin:-8px 0 16px 4px;">
-        在这里编辑模板的背景与 Logo，导出时所有格式（Word / PDF / 长图）统一生效。历史「导出预设」已合并到模板，如需旧外观可按原设置新建一个模板。
+
+      <div v-if="loading" style="text-align:center;padding:30px;">
+        <el-icon class="is-loading" :size="24"><Loading /></el-icon>
+        <p style="margin-top:8px;color:#909399;">加载中...</p>
       </div>
 
-      <!-- 内置模板区 -->
-      <el-card class="section-card">
+      <!-- 自定义模板区（内置模板不单独展示，统一在创建时选择） -->
+      <el-card v-if="!loading" class="section-card" style="margin-top:16px;">
         <template #header>
-          <div style="display:flex;align-items:center;gap:6px;">
-            <el-icon size="16"><folder-opened /></el-icon>
-            <span>内置模板</span>
-          </div>
-        </template>
-        <div v-if="loading" style="text-align:center;padding:30px;">
-          <el-icon class="is-loading" :size="24"><Loading /></el-icon>
-          <p style="margin-top:8px;color:#909399;">加载中...</p>
-        </div>
-        <el-table v-else :data="builtinTemplates" stripe style="width:100%">
-          <el-table-column prop="name" label="模板名称" width="140" />
-          <el-table-column prop="id" label="标识" width="120" />
-          <el-table-column prop="description" label="描述" min-width="200" />
-          <el-table-column prop="page_size" label="页面" width="70" />
-          <el-table-column label="操作" width="130">
-            <template #default="{ row }">
-              <el-button size="small" type="primary" link @click="previewTemplate(row.id)">预览</el-button>
-              <el-button size="small" type="success" link @click="cloneFromBuiltin(row)">以此创建</el-button>
-              <el-button size="small" link @click="setDefault(row)" :type="defaultTemplateId === row.id ? 'warning' : 'default'">
-                {{ defaultTemplateId === row.id ? '⭐ 默认' : '设为默认' }}
-              </el-button>
-            </template>
-          </el-table-column>
-        </el-table>
-      </el-card>
-
-      <!-- 自定义模板区 -->
-      <el-card class="section-card" style="margin-top:16px;">
-        <template #header>
-          <div style="display:flex;align-items:center;gap:6px;">
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
             <el-icon size="16"><Folder /></el-icon>
             <span>我的模板</span>
+            <span style="color:#909399;font-size:12px;">共 {{ customTemplates.length }} 个</span>
           </div>
         </template>
         <div v-if="customTemplates.length === 0" style="text-align:center;padding:30px;color:#909399;">
           <el-icon :size="24" style="vertical-align:middle;"><folder-add /></el-icon>
           <p style="margin-top:8px;">暂无自定义模板，点击上方"创建模板"开始</p>
         </div>
-        <el-table v-else :data="customTemplates" stripe style="width:100%">
-          <el-table-column prop="name" label="模板名称" width="140" />
-          <el-table-column prop="id" label="标识" width="120" />
-          <el-table-column label="基于" width="90">
+        <el-table v-else :data="customTemplates" stripe style="width:100%" class="tpl-manage-table">
+          <el-table-column prop="name" label="模板名称" width="140" show-overflow-tooltip />
+          <el-table-column prop="id" label="标识" width="120" show-overflow-tooltip />
+          <el-table-column label="类型" width="100">
+            <template #default="{ row }">
+              <el-tag size="small" :type="(row.category || 'course') === 'stage' ? 'warning' : 'primary'" effect="plain">
+                {{ (row.category || 'course') === 'stage' ? '阶段报告' : '课程报告' }}
+              </el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column label="基于" width="125" show-overflow-tooltip>
             <template #default="{ row }">
               {{ row.parent_template || '-' }}
             </template>
           </el-table-column>
-          <el-table-column prop="description" label="描述" min-width="160" />
+          <el-table-column prop="description" label="描述" min-width="160" show-overflow-tooltip />
           <el-table-column prop="page_size" label="页面" width="70" />
-          <el-table-column label="操作" width="220" fixed="right">
+          <el-table-column label="操作" width="180" fixed="right">
             <template #default="{ row }">
               <el-button size="small" type="primary" link @click="editTemplate(row)">编辑</el-button>
               <el-button size="small" link @click="previewTemplate(row.id)">预览</el-button>
               <el-button size="small" type="danger" link @click="confirmDelete(row)">删除</el-button>
-              <el-button size="small" link @click="setDefault(row)" :type="defaultTemplateId === row.id ? 'warning' : 'default'">
-                {{ defaultTemplateId === row.id ? '⭐ 默认' : '设为默认' }}
-              </el-button>
             </template>
           </el-table-column>
         </el-table>
       </el-card>
 
       <!-- ======================== 创建对话框 ======================== -->
-      <el-dialog v-model="createDialogVisible" title="创建模板" width="560px"
+      <el-dialog v-model="createDialogVisible" title="创建模板" width="720px"
         :close-on-click-modal="false">
         <el-form :model="createForm" label-width="100px" size="small">
           <el-form-item label="模板名称" required>
@@ -101,16 +79,76 @@ const TemplateManagerView = {
               maxlength="200" show-word-limit placeholder="简短描述模板风格和用途" />
           </el-form-item>
           <el-form-item label="基础模板" required>
-            <el-select v-model="createForm.base_template_id" placeholder="选择基础模板" style="width:100%">
-              <el-option v-for="t in allTemplates" :key="t.id" :label="t.name" :value="t.id">
-                <span>{{ t.name }}</span>
-                <span style="float:right;color:#909399;font-size:12px;"
-                  :class="t.is_builtin ? 'tag-builtin' : 'tag-custom'">
-                  {{ t.is_builtin ? '内置' : '自定义' }}
-                </span>
-              </el-option>
-            </el-select>
+            <div style="display:flex;gap:8px;width:100%;">
+              <el-select v-model="createForm.base_template_id" placeholder="选择基础模板"
+                style="flex:1;min-width:0;" @change="onBaseTemplateChange">
+                <el-option-group v-if="builtinCourseTemplates.length" label="内置 · 课程报告">
+                  <el-option v-for="t in builtinCourseTemplates" :key="t.id" :label="t.name" :value="t.id">
+                    <span>{{ t.name }}</span>
+                    <span style="float:right;color:#909399;font-size:12px;">课程报告</span>
+                  </el-option>
+                </el-option-group>
+                <el-option-group v-if="builtinStageTemplates.length" label="内置 · 阶段总结">
+                  <el-option v-for="t in builtinStageTemplates" :key="t.id" :label="t.name" :value="t.id">
+                    <span>{{ t.name }}</span>
+                    <span style="float:right;color:#909399;font-size:12px;">阶段报告</span>
+                  </el-option>
+                </el-option-group>
+                <el-option-group v-if="customTemplates.length" label="我的模板">
+                  <el-option v-for="t in customTemplates" :key="t.id" :label="t.name" :value="t.id">
+                    <span>{{ t.name }}</span>
+                    <span style="float:right;color:#909399;font-size:12px;">{{ (t.category || 'course') === 'stage' ? '阶段报告' : '课程报告' }}</span>
+                  </el-option>
+                </el-option-group>
+              </el-select>
+              <el-button size="small" @click="previewBaseTemplate" :disabled="!createForm.base_template_id">
+                👁️ 预览样式
+              </el-button>
+            </div>
+            <div style="color:#909399;font-size:12px;margin-top:4px;line-height:1.5;">
+              选中内置模板后可点「预览样式」查看其原始版式；创建时会自动继承它的生成项、提示词和外观设置。
+            </div>
           </el-form-item>
+          <el-form-item v-if="createBaseCategory === 'stage'" label="报告大标题">
+            <el-input v-model="createForm.report_title" maxlength="40" show-word-limit
+              placeholder="例如：阶段性课程学习报告（留空则继承基础模板）" />
+          </el-form-item>
+
+          <!-- 内容生成项：创建时就能改选项与提示词（继承基础模板） -->
+          <div v-if="createBaseCategory !== 'stage'">
+            <el-divider content-position="left">内容生成项（模板决定报告内容）</el-divider>
+            <div class="gen-tip">
+              已自动载入基础模板的生成项。可修改每项的显示标题、类型、页码和 <b>AI 提示词</b>，也可增删；修改后生成报告时生效。
+            </div>
+            <div class="gen-item-list" style="max-height:280px;">
+              <div v-for="(gi, giIdx) in createForm.generation_items" :key="gi.key + giIdx" class="gen-item-card">
+                <div class="gen-item-head">
+                  <span class="gen-item-key">{{ gi.key }}</span>
+                  <el-tag size="small" effect="plain" :type="gi.source === 'ai' ? 'primary' : (gi.source === 'evaluation' ? 'success' : 'info')">
+                    {{ gi.source === 'ai' ? 'AI生成' : (gi.source === 'evaluation' ? '评价' : '固定') }}
+                  </el-tag>
+                  <span class="gen-item-type">{{ gi.type }}</span>
+                  <el-button link type="danger" size="small" @click="removeCreateGenItem(giIdx)">删除</el-button>
+                </div>
+                <div class="gen-item-fields">
+                  <el-input v-model="gi.label" size="small" placeholder="显示标题" style="flex:0 0 120px;" />
+                  <el-select v-model="gi.type" size="small" style="flex:0 0 110px;" placeholder="类型">
+                    <el-option v-for="tp in genTypes" :key="tp.value" :label="tp.label" :value="tp.value" />
+                  </el-select>
+                  <div class="gen-page-field">第 <el-input-number v-model="gi.page" :min="1" :max="8" size="small" controls-position="right" style="width:64px;" /> 页</div>
+                </div>
+                <el-input v-if="gi.source === 'ai'" v-model="gi.prompt" type="textarea" :rows="2" size="small"
+                  placeholder="该项的 AI 生成提示词" style="margin-top:6px;" />
+                <el-input v-if="gi.source === 'fixed'" v-model="gi.fixedValue" type="textarea" :rows="2" size="small"
+                  placeholder="固定显示的文本" style="margin-top:6px;" />
+                <el-input v-if="gi.type === 'images'" v-model="gi.imageKey" size="small"
+                  placeholder="图片来源键，如 effect_images / code_images" style="margin-top:6px;" />
+              </div>
+            </div>
+            <div class="gen-add-row">
+              <el-button size="small" @click="addCreateGenItem">+ 添加内容项</el-button>
+            </div>
+          </div>
 
           <el-divider content-position="left">主题设置 <span style="color:#909399;font-size:12px;">（留空则继承基础模板）</span></el-divider>
 
@@ -186,7 +224,7 @@ const TemplateManagerView = {
         <template #footer>
           <el-button @click="createDialogVisible = false">取消</el-button>
           <el-button @click="previewCreate" :disabled="!createForm.base_template_id">
-            👁️ 预览效果
+            👁️ 预览修改后效果
           </el-button>
           <el-button type="primary" @click="submitCreate" :loading="creating">
             创建
@@ -195,7 +233,7 @@ const TemplateManagerView = {
       </el-dialog>
 
       <!-- ======================== 编辑对话框 ======================== -->
-      <el-dialog v-model="editDialogVisible" title="编辑模板" width="560px"
+      <el-dialog v-model="editDialogVisible" title="编辑模板" width="720px"
         :close-on-click-modal="false">
         <el-form :model="editForm" label-width="100px" size="small">
           <el-form-item label="模板名称" required>
@@ -205,6 +243,46 @@ const TemplateManagerView = {
             <el-input v-model="editForm.description" type="textarea" :rows="2"
               maxlength="200" show-word-limit />
           </el-form-item>
+          <el-form-item v-if="editingTemplateCategory === 'stage'" label="报告大标题">
+            <el-input v-model="editForm.report_title" maxlength="40" show-word-limit
+              placeholder="阶段报告首页顶部标题" />
+          </el-form-item>
+
+          <!-- 内容生成项：模板决定生成哪些项、每项的 AI 提示词 -->
+          <div v-if="editingTemplateCategory !== 'stage'">
+            <el-divider content-position="left">内容生成项（模板决定报告内容）</el-divider>
+            <div class="gen-tip">
+              这些项决定 AI 生成报告时写什么内容、放在哪一页。修改提示词后，<b>需重新生成报告</b>才会生效。
+            </div>
+            <div class="gen-item-list">
+              <div v-for="(gi, giIdx) in editForm.generation_items" :key="gi.key + giIdx" class="gen-item-card">
+                <div class="gen-item-head">
+                  <span class="gen-item-key">{{ gi.key }}</span>
+                  <el-tag size="small" effect="plain" :type="gi.source === 'ai' ? 'primary' : (gi.source === 'evaluation' ? 'success' : 'info')">
+                    {{ gi.source === 'ai' ? 'AI生成' : (gi.source === 'evaluation' ? '评价' : '固定') }}
+                  </el-tag>
+                  <span class="gen-item-type">{{ gi.type }}</span>
+                  <el-button link type="danger" size="small" @click="removeGenItem(giIdx)">删除</el-button>
+                </div>
+                <div class="gen-item-fields">
+                  <el-input v-model="gi.label" size="small" placeholder="显示标题" style="flex:0 0 120px;" />
+                  <el-select v-model="gi.type" size="small" style="flex:0 0 110px;" placeholder="类型">
+                    <el-option v-for="tp in genTypes" :key="tp.value" :label="tp.label" :value="tp.value" />
+                  </el-select>
+                  <div class="gen-page-field">第 <el-input-number v-model="gi.page" :min="1" :max="8" size="small" controls-position="right" style="width:64px;" /> 页</div>
+                </div>
+                <el-input v-if="gi.source === 'ai'" v-model="gi.prompt" type="textarea" :rows="2" size="small"
+                  placeholder="该项的 AI 生成提示词" style="margin-top:6px;" />
+                <el-input v-if="gi.source === 'fixed'" v-model="gi.fixedValue" type="textarea" :rows="2" size="small"
+                  placeholder="固定显示的文本" style="margin-top:6px;" />
+                <el-input v-if="gi.type === 'images'" v-model="gi.imageKey" size="small"
+                  placeholder="图片来源键，如 effect_images / code_images" style="margin-top:6px;" />
+              </div>
+            </div>
+            <div class="gen-add-row">
+              <el-button size="small" @click="addGenItem">+ 添加内容项</el-button>
+            </div>
+          </div>
 
           <el-divider content-position="left">主题设置</el-divider>
 
@@ -398,7 +476,7 @@ const TemplateManagerView = {
       </el-dialog>
 
       <!-- ======================== 预览弹窗 ======================== -->
-      <el-dialog v-model="previewDialogVisible" title="模板预览" width="90%" top="2vh"
+      <el-dialog v-model="previewDialogVisible" :title="previewTitle" width="90%" top="2vh"
         :close-on-click-modal="false">
         <div v-if="previewLoading" style="text-align:center;padding:40px;">
           <el-icon class="is-loading" :size="32"><Loading /></el-icon>
@@ -417,6 +495,19 @@ const TemplateManagerView = {
     </div>
   `,
 
+  computed: {
+    builtinCourseTemplates() {
+      return this.builtinTemplates.filter(t => (t.category || 'course') !== 'stage');
+    },
+    builtinStageTemplates() {
+      return this.builtinTemplates.filter(t => (t.category || 'course') === 'stage');
+    },
+    createBaseCategory() {
+      const t = this.allTemplates.find(x => x.id === this.createForm.base_template_id);
+      return t ? (t.category || 'course') : 'course';
+    },
+  },
+
   data() {
     return {
       allTemplates: [],
@@ -432,11 +523,24 @@ const TemplateManagerView = {
       // 编辑对话框
       editDialogVisible: false,
       editingTemplateId: null,
+      editingTemplateCategory: 'course',
       saving: false,
       editForm: this._emptyEditForm(),
 
+      // 内容生成项配置
+      genTypes: [
+        { value: 'tags', label: '标签列表' },
+        { value: 'text', label: '段落文本' },
+        { value: 'cards', label: '标题+说明' },
+        { value: 'table', label: '表格' },
+        { value: 'vocabulary', label: '单词卡' },
+        { value: 'homework', label: '作业区' },
+        { value: 'images', label: '图片区' },
+      ],
+
       // 预览
       previewDialogVisible: false,
+      previewTitle: '模板预览',
       previewHtml: '',
       previewLoading: false,
       previewError: '',
@@ -449,7 +553,6 @@ const TemplateManagerView = {
       uploadSuccess: false,
 
       // 字体选项
-      defaultTemplateId: '', // 从后端用户设置加载
       fontOptions: [
         { value: 'Heiti SC', label: '黑体' },
         { value: 'STSong', label: '宋体' },
@@ -466,19 +569,10 @@ const TemplateManagerView = {
 
   async mounted() {
     this.Router = Router;
-    await Promise.all([this.loadTemplates(), this.loadDefaultTemplate()]);
+    await this.loadTemplates();
   },
 
   methods: {
-    async loadDefaultTemplate() {
-      try {
-        const settings = await API.settings.get();
-        this.defaultTemplateId = settings.default_template_id || '';
-      } catch (e) {
-        console.error('加载默认模板设置失败:', e);
-      }
-    },
-
     async loadTemplates() {
       this.loading = true;
       try {
@@ -498,6 +592,7 @@ const TemplateManagerView = {
         name: '',
         description: '',
         base_template_id: '',
+        report_title: '',
         primary_color: null,
         secondary_color: null,
         font_title: null,
@@ -506,6 +601,7 @@ const TemplateManagerView = {
         font_size_body: 11,
         background_color: null,
         background_image: null,
+        generation_items: [],
       };
     },
 
@@ -513,6 +609,7 @@ const TemplateManagerView = {
       return {
         name: '',
         description: '',
+        report_title: '阶段性课程学习报告',
         primary_color: '#3B7DDD',
         secondary_color: '#F5F5F5',
         font_title: 'Heiti SC',
@@ -528,14 +625,19 @@ const TemplateManagerView = {
         logo_config: { enabled: true, position: 'top-right', size: 30, show_on_all_pages: true, margin: 0 },
         logo_data_uri: null,
         page_size: 'A4',
+        subtitle: '',
+        page_titles: {},
+        generation_items: [],
       };
     },
 
     showCreateDialog() {
       this.createForm = this._emptyCreateForm();
-      if (this.builtinTemplates.length > 0) {
-        this.createForm.base_template_id = this.builtinTemplates[0].id;
+      const courseBuiltins = this.builtinCourseTemplates;
+      if (courseBuiltins.length > 0) {
+        this.createForm.base_template_id = courseBuiltins[0].id;
       }
+      this.loadCreateGeneration(this.createForm.base_template_id);
       this.createDialogVisible = true;
     },
 
@@ -543,14 +645,73 @@ const TemplateManagerView = {
       this.createForm = this._emptyCreateForm();
       this.createForm.name = template.name + '_副本';
       this.createForm.base_template_id = template.id;
+      this.loadCreateGeneration(template.id);
       this.createDialogVisible = true;
+    },
+
+    onBaseTemplateChange() {
+      this.loadCreateGeneration(this.createForm.base_template_id);
+    },
+
+    /** 载入基础模板的内容生成项，供创建时直接修改选项与提示词 */
+    async loadCreateGeneration(baseId) {
+      this.createForm.generation_items = [];
+      if (!baseId) return;
+      try {
+        const config = await API.templates.getConfig(baseId);
+        // 切换过快时忽略过期响应
+        if (this.createForm.base_template_id !== baseId) return;
+        const gen = (config && config.generation) || {};
+        const fixed = gen.fixed_values || {};
+        this.createForm.generation_items = (gen.items || []).map(it => ({
+          key: it.key,
+          label: it.label || '',
+          type: it.type || 'text',
+          source: it.source || 'ai',
+          page: it.page || 1,
+          prompt: it.prompt || '',
+          imageKey: it.image_key || '',
+          fixedValue: fixed[it.key] || '',
+        }));
+      } catch (_) { /* 基础模板无生成项时保持为空 */ }
+    },
+
+    addCreateGenItem() {
+      this.createForm.generation_items.push({
+        key: 'item_' + Date.now().toString().slice(-5),
+        label: '新内容项', type: 'text', source: 'ai', page: 1,
+        prompt: '', imageKey: '', fixedValue: '',
+      });
+    },
+    removeCreateGenItem(idx) {
+      this.createForm.generation_items.splice(idx, 1);
+    },
+
+    /** 把编辑表单里的生成项转成后端 generation 配置 */
+    _buildGenerationPayload(items) {
+      const mapped = items.map(it => ({
+        key: it.key,
+        label: it.label,
+        type: it.type,
+        source: it.source,
+        page: it.page,
+        prompt: it.source === 'ai' ? it.prompt : '',
+        image_key: it.type === 'images' ? it.imageKey : '',
+      }));
+      const fixed = {};
+      items.forEach(it => {
+        if (it.source === 'fixed' && it.fixedValue) fixed[it.key] = it.fixedValue;
+      });
+      return { generation: { items: mapped, fixed_values: fixed } };
     },
 
     async editTemplate(template) {
       this.editingTemplateId = template.id;
+      this.editingTemplateCategory = template.category || 'course';
       this.editForm = {
         name: template.name,
         description: template.description || '',
+        report_title: '阶段性课程学习报告',
         primary_color: '#3B7DDD',
         secondary_color: '#F5F5F5',
         font_title: 'Heiti SC',
@@ -566,11 +727,15 @@ const TemplateManagerView = {
         logo_config: { enabled: true, position: 'top-right', size: 30, show_on_all_pages: true, margin: 0 },
         logo_data_uri: null,
         page_size: template.page_size || 'A4',
+        subtitle: '',
+        page_titles: {},
+        generation_items: [],
       };
       // 加载完整配置以获取当前主题值
       try {
         const config = await API.templates.getConfig(template.id);
         if (config) {
+          if (config.report_title) this.editForm.report_title = config.report_title;
           if (config.theme) {
             const t = config.theme;
             if (t.primary_color) this.editForm.primary_color = t.primary_color;
@@ -595,9 +760,35 @@ const TemplateManagerView = {
           if (config.logo_data_uri) {
             this.editForm.logo_data_uri = config.logo_data_uri;
           }
+          if (config.subtitle) this.editForm.subtitle = config.subtitle;
+          if (config.page_titles) this.editForm.page_titles = config.page_titles;
+          // 解析内容生成项
+          const gen = config.generation || {};
+          const fixed = gen.fixed_values || {};
+          this.editForm.generation_items = (gen.items || []).map(it => ({
+            key: it.key,
+            label: it.label || '',
+            type: it.type || 'text',
+            source: it.source || 'ai',
+            page: it.page || 1,
+            prompt: it.prompt || '',
+            imageKey: it.image_key || '',
+            fixedValue: fixed[it.key] || '',
+          }));
         }
       } catch (_) { /* 忽略加载失败，使用默认值 */ }
       this.editDialogVisible = true;
+    },
+
+    addGenItem() {
+      this.editForm.generation_items.push({
+        key: 'item_' + Date.now().toString().slice(-5),
+        label: '新内容项', type: 'text', source: 'ai', page: 1,
+        prompt: '', imageKey: '', fixedValue: '',
+      });
+    },
+    removeGenItem(idx) {
+      this.editForm.generation_items.splice(idx, 1);
     },
 
     _buildThemeOverrides(form) {
@@ -655,8 +846,13 @@ const TemplateManagerView = {
           name: this.createForm.name.trim(),
           description: this.createForm.description.trim(),
           base_template_id: this.createForm.base_template_id,
+          report_title: this.createForm.report_title.trim(),
           theme_overrides: this._buildThemeOverrides(this.createForm),
         };
+        // 课程模板：创建时保存已修改的生成项与提示词
+        if (this.createBaseCategory !== 'stage' && this.createForm.generation_items.length) {
+          Object.assign(payload, this._buildGenerationPayload(this.createForm.generation_items));
+        }
         await API.templates.create(payload);
         this.$message.success('模板创建成功');
         this.createDialogVisible = false;
@@ -678,11 +874,18 @@ const TemplateManagerView = {
         const payload = {
           name: this.editForm.name.trim(),
           description: this.editForm.description.trim(),
+          report_title: this.editForm.report_title.trim(),
           page_size: this.editForm.page_size,
           logo_config: this.editForm.logo_config,
           logo_data_uri: this.editForm.logo_data_uri || null,
           ...this._buildThemeOverrides(this.editForm),
         };
+        // 内容生成项（课程模板）：即使清空也写回，允许删除全部项
+        if (this.editingTemplateCategory !== 'stage') {
+          Object.assign(payload, this._buildGenerationPayload(this.editForm.generation_items));
+          payload.subtitle = this.editForm.subtitle || '';
+          payload.page_titles = this.editForm.page_titles || {};
+        }
         await API.templates.update(this.editingTemplateId, payload);
         this.$message.success('模板已更新');
         this.editDialogVisible = false;
@@ -699,6 +902,8 @@ const TemplateManagerView = {
         this.$message.warning('请选择要预览的模板');
         return;
       }
+      const t = this.allTemplates.find(x => x.id === templateId);
+      this.previewTitle = (t ? t.name : '模板') + ' · 预览';
       this.previewDialogVisible = true;
       this.previewLoading = true;
       this.previewError = '';
@@ -716,6 +921,9 @@ const TemplateManagerView = {
     /** 从 editForm 构建实时预览的 theme_overrides */
     _buildPreviewOverrides(form) {
       const overrides = this._buildThemeOverrides(form);
+      if (form.report_title) {
+        overrides.report_title = form.report_title;
+      }
       if (form.logo_data_uri) {
         overrides.logo_data_uri = form.logo_data_uri;
       }
@@ -738,14 +946,13 @@ const TemplateManagerView = {
       this.previewTemplate(this.createForm.base_template_id, this._buildPreviewOverrides(this.createForm));
     },
 
-    async setDefault(template) {
-      try {
-        await API.settings.save({ default_template_id: template.id });
-        this.defaultTemplateId = template.id;
-        this.$message.success(`已将「${template.name}」设为默认模板`);
-      } catch (e) {
-        this.$message.error('设置默认模板失败: ' + e.message);
+    /** 预览创建对话框里选中的基础模板原始样式（不带未保存改动） */
+    previewBaseTemplate() {
+      if (!this.createForm.base_template_id) {
+        this.$message.warning('请先选择基础模板');
+        return;
       }
+      this.previewTemplate(this.createForm.base_template_id);
     },
 
     confirmDelete(template) {

@@ -18,6 +18,7 @@ v3 — 对话记忆架构（2025-06）
 from __future__ import annotations
 
 import asyncio
+import json
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -678,6 +679,131 @@ class AIOrchestrator:
             )
 
         raise RuntimeError("unreachable")
+
+    # =========================
+    # 模板驱动生成（generation.items）
+    # =========================
+
+    async def generate_template_shared(
+        self,
+        template_id: str,
+        project: ProjectMetaSchema | None,
+        default_student: StudentRead,
+        *,
+        course_topic: str,
+        course_description: str = "",
+        teacher_observation: str = "",
+        course_stage: CourseStage | None = None,
+        skip_code_analysis: bool = False,
+        code_screenshots: list[str] | None = None,
+        existing_fields: dict | None = None,
+    ) -> dict:
+        """按模板 generation.items 生成各项内容（评价除外，评价走原逻辑）。
+
+        返回 dict 与 generate_shared 兼容的共享内容，额外带 generated_fields。
+        """
+        from backend.services.template_generation import (
+            get_ai_items,
+            get_generation_config,
+            coerce_value,
+        )
+
+        existing_fields = existing_fields or {}
+        ai_items = get_ai_items(template_id)
+        log.info(
+            "模板驱动生成: template=%s ai项=%d topic=%s",
+            template_id, len(ai_items), course_topic,
+        )
+
+        conv = self._make_conversation(project)
+        code_content = self._build_code_content(project) if project else ""
+        entry_comment = self._get_entry_comment(project) if project else ""
+        project_type = getattr(project, "project_type", "纯图文") if project else "纯图文"
+
+        # Step 0: 读代码建立记忆（无代码模式用课程描述建立上下文）
+        analysis: dict = {}
+        if project and code_content.strip() and not skip_code_analysis:
+            try:
+                analysis = await conv.step_read_code(
+                    code_content, entry_comment, course_topic, project_type,
+                )
+            except Exception as e:
+                log.exception("模板驱动读代码失败: %s", e)
+        elif project and code_content.strip():
+            conv._code_refs = AIConversation._extract_code_refs(code_content[:10000])
+            analysis = {"course_topic": course_topic, "skipped": True}
+        else:
+            conv._code_refs = ""
+
+        # 共享上下文：代码引用清单 + 入口注释 + 课程主题/描述
+        context_lines = [f"课程主题：{course_topic}"]
+        if course_description:
+            context_lines.append(f"课程描述：{course_description}")
+        if entry_comment:
+            context_lines.append(f"入口注释：{entry_comment}")
+        if conv._code_refs:
+            context_lines.append(f"\n【代码中实际存在的函数/API（只能引用这些）】\n{conv._code_refs}")
+        context = "\n".join(context_lines)
+
+        # 逐项生成
+        fields: dict[str, Any] = {}
+        errors: dict[str, str] = {}
+        for it in ai_items:
+            key = it["key"]
+            if key in existing_fields:
+                fields[key] = existing_fields[key]
+                log.info("模板项 %s: 使用用户已填内容", key)
+                continue
+            try:
+                raw = await conv.generate_custom_item(
+                    label=it["label"],
+                    prompt=it["prompt"],
+                    context=context,
+                    expect_json=(it["type"] != "text"),
+                )
+                fields[key] = coerce_value(raw, it["type"])
+                log.info("模板项 %s 完成 (%s): %s", key, it["type"], str(fields[key])[:60])
+            except Exception as e:
+                log.exception("模板项 %s 生成失败: %s", key, e)
+                errors[key] = str(e)
+
+        self._shared_conv = conv
+
+        # 兼容字段：从生成结果里提取到旧字段，供评价逻辑与导出使用。
+        # 注意 DB 列类型：ability_improvement 是 Text（必须 str），
+        # knowledge_points/content_items/homework/vocabulary 是 JSON Text（必须结构化对象）。
+        kp = fields.get("knowledge_points") or []
+        if not isinstance(kp, list):
+            kp = [str(kp)]
+        content_items = fields.get("content_items") or fields.get("modeling") or fields.get("structure") or []
+        if not isinstance(content_items, list):
+            content_items = []
+        _ability = fields.get("ability_improvement") or fields.get("growth") or ""
+        if isinstance(_ability, list):
+            ability = "、".join(str(x) for x in _ability)
+        elif isinstance(_ability, dict):
+            ability = json.dumps(_ability, ensure_ascii=False)
+        else:
+            ability = str(_ability)
+        homework = fields.get("homework") or {}
+        if not isinstance(homework, dict):
+            homework = {}
+        vocab = fields.get("vocabulary") or {}
+        if not isinstance(vocab, dict):
+            vocab = {}
+
+        return {
+            "generated_fields": fields,
+            "generation_errors": errors,
+            "knowledge_points": kp,
+            "content_items": content_items,
+            "ability_improvement": ability,
+            "homework": homework,
+            "vocabulary": vocab,
+            "code_analysis": analysis,
+            "code_screenshots": list(code_screenshots or []),
+            "homework_screenshots": [],
+        }
 
     async def get_analysis_text(self, project: ProjectMetaSchema) -> str:
         """兼容旧接口：获取格式化分析文本（用于旧版 reports.py 调用）。

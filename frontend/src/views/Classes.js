@@ -3,15 +3,22 @@
  * CRUD 表格
  */
 const ClassesView = {
+  // 作为独立路由使用时无 prop；内嵌到「教师与班级」页时由父组件传预选教师
+  props: {
+    presetTeacherId: { type: [Number, String], default: null },
+    embedded: { type: Boolean, default: false },
+  },
   template: `
     <div>
-      <!-- 工具栏 -->
+      <!-- 工具栏：默认只显示当前教师的班级 -->
       <div class="toolbar">
         <el-button type="success" @click="showCreateDialog">+ 新建班级</el-button>
-        <el-select v-model="filterTeacherId" placeholder="全部教师" clearable style="width:160px"
-          @change="loadClasses">
+        <span style="color:#606266;font-size:13px;">当前教师</span>
+        <el-select v-model="filterTeacherId" placeholder="全部班级（未指定教师）" clearable style="width:180px"
+          @change="onFilterTeacherChange">
           <el-option v-for="t in teacherList" :key="t.id" :label="t.name" :value="t.id" />
         </el-select>
+        <span style="color:#909399;font-size:12px;">只显示该教师的班级；清除则显示全部</span>
       </div>
 
       <!-- 数据表格 -->
@@ -35,6 +42,12 @@ const ClassesView = {
           <template #default="{ row }">
             <span v-if="row.repo_path" style="color:#409eff">{{ shortRepoName(row.repo_path) }} · {{ row.branch }}</span>
             <span v-else style="color:#c0c4cc">未绑定</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="预设模板" width="150">
+          <template #default="{ row }">
+            <span v-if="row.preset_template_id" style="color:#67c23a">{{ presetTemplateName(row.preset_template_id) }}</span>
+            <span v-else style="color:#c0c4cc">未设置</span>
           </template>
         </el-table-column>
         <el-table-column label="排序" width="90">
@@ -78,6 +91,15 @@ const ClassesView = {
             <el-time-picker v-model="scheduleTime" placeholder="选择时间" format="HH:mm" style="width:140px"
               @change="v => form.schedule_time = v ? v.toTimeString().slice(0,5) : ''" />
           </el-form-item>
+          <el-divider content-position="left">报告预设模板</el-divider>
+          <el-form-item label="预设模板">
+            <el-select v-model="form.preset_template_id" placeholder="未设置（用最近使用的模板）" style="width:100%" clearable>
+              <el-option v-for="t in courseTemplates" :key="t.id" :label="t.name" :value="t.id" />
+            </el-select>
+          </el-form-item>
+          <div style="font-size:12px;color:#909399;line-height:1.6;margin:-4px 0 8px 100px;">
+            设置后，为该班级生成课程报告时会<b>自动采用此模板</b>，无需每次手动选择；留空则使用最近一次使用的模板。
+          </div>
           <el-divider content-position="left">课程数据绑定</el-divider>
           <el-form-item label="课程仓库">
             <el-select v-model="form.repo_path" placeholder="不绑定（读取当前工作区）" style="width:100%" clearable
@@ -112,20 +134,82 @@ const ClassesView = {
       isEditing: false,
       editingId: null,
       saving: false,
-      form: { name: '', schedule_day: '', schedule_time: '', repo_path: '', branch: '', teacher_id: null },
+      form: { name: '', schedule_day: '', schedule_time: '', repo_path: '', branch: '', preset_template_id: null, teacher_id: null },
       scheduleTime: null,
       repoList: [],
       branchOptions: [],
       teacherList: [],
+      templateList: [],
       filterTeacherId: null,
     };
   },
 
   async mounted() {
-    await Promise.all([this.loadClasses(), this.loadRepos(), this.loadTeachers()]);
+    await this.loadTeachers();
+    // 默认聚焦当前教师；若从教师页带 teacher_id 跳转，则预选该教师
+    this.applyRouteTeacher();
+    this.applyCurrentTeacher();
+    await Promise.all([this.loadClasses(), this.loadRepos(), this.loadTemplates()]);
+    // 独立路由下监听 hashchange；内嵌到教师页时由 prop 驱动，无需监听
+    if (!this.embedded) window.addEventListener('hashchange', this._onHashChange);
+  },
+
+  computed: {
+    /** 课程报告模板（阶段模板不可用于课程报告） */
+    courseTemplates() {
+      return (this.templateList || []).filter(t => (t.category || 'course') !== 'stage');
+    },
+  },
+
+  watch: {
+    presetTeacherId(val) {
+      if (val) {
+        this.applyRouteTeacher();
+        this.loadClasses();
+      }
+    },
+  },
+
+  beforeUnmount() {
+    if (!this.embedded) window.removeEventListener('hashchange', this._onHashChange);
   },
 
   methods: {
+    _onHashChange() {
+      if (Router.getHash() === 'classes') {
+        this.applyRouteTeacher();
+        this.loadClasses();
+      }
+    },
+
+    applyRouteTeacher() {
+      const params = Router.getParams();
+      const raw = this.presetTeacherId || params.teacher_id;
+      if (raw) {
+        const tid = Number(raw);
+        if (tid && this.teacherList.some(t => t.id === tid)) this.filterTeacherId = tid;
+      }
+    },
+
+    applyCurrentTeacher() {
+      // 若 URL 未指定教师，则默认用全局当前教师
+      if (!this.filterTeacherId && this.$root && this.$root.currentTeacherId) {
+        this.filterTeacherId = this.$root.currentTeacherId;
+      }
+    },
+
+    async onFilterTeacherChange(val) {
+      // 过滤切换同步到全局当前教师，工作台等页面保持一致
+      const tid = val || null;
+      try {
+        await API.settings.save({ current_teacher_id: tid });
+        if (this.$root) this.$root.currentTeacherId = tid;
+      } catch (e) {
+        this.$message.error('同步当前教师失败: ' + e.message);
+      }
+      await this.loadClasses();
+    },
+
     async loadTeachers() {
       try {
         const result = await API.teachers.list();
@@ -138,6 +222,19 @@ const ClassesView = {
     teacherName(id) {
       const t = this.teacherList.find(x => x.id === id);
       return t ? t.name : '未知';
+    },
+
+    presetTemplateName(id) {
+      const t = this.templateList.find(x => x.id === id);
+      return t ? t.name : id;
+    },
+
+    async loadTemplates() {
+      try {
+        this.templateList = await API.templates.list();
+      } catch (e) {
+        console.error('加载模板列表失败:', e);
+      }
     },
 
     async loadClasses() {
@@ -180,10 +277,10 @@ const ClassesView = {
     showCreateDialog() {
       this.isEditing = false;
       this.editingId = null;
-      // 默认归属当前教师
+      // 默认归属当前聚焦的教师（含从教师页预选跳转的场景）
       this.form = {
         name: '', schedule_day: '', schedule_time: '', repo_path: '', branch: '',
-        teacher_id: this.$root && this.$root.currentTeacherId ? this.$root.currentTeacherId : null,
+        preset_template_id: null, teacher_id: this.filterTeacherId || null,
       };
       this.branchOptions = [];
       this.scheduleTime = null;
@@ -203,6 +300,7 @@ const ClassesView = {
         schedule_time: row.schedule_time || '',
         repo_path: row.repo_path || '',
         branch: row.branch || '',
+        preset_template_id: row.preset_template_id || null,
         teacher_id: row.teacher_id || null,
       };
       this.onRepoChange(this.form.repo_path);

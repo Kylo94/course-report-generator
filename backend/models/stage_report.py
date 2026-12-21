@@ -32,6 +32,10 @@ class StageReport(Base):
     status: Mapped[str] = mapped_column(
         String(16), nullable=False, default="draft", server_default="draft"
     )
+    # 阶段报告使用的模板 ID（category=stage）
+    template_id: Mapped[str] = mapped_column(
+        String(64), nullable=False, default="stage_default", server_default="stage_default"
+    )
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime, server_default=func.now(), nullable=False

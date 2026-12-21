@@ -1,9 +1,9 @@
 """导出前审查（P4）。
 
 规则（对应改版文档 7.3 / 5.2）：
-- 单次课程报告导出前，作品图①与过程图②都必须存在；
+- 单次课程报告导出前，展示图与过程图都必须存在；
   每学生手动上传的图优先，课程默认图兜底。
-- 若 batch 未设置作品图① / 过程图②，且课程库也没有默认图，则回退到报告正文的
+- 若 batch 未设置展示图 / 过程图，且课程库也没有默认图，则回退到报告正文的
   运行效果图（run_screenshots）与代码截图（code_screenshots）——用户上传的这两张
   截图本身就是默认图位，不应因此被导出审查拦截。
 - 上课日期必须登记（导出时由调用方写回 batch 后传入）。
@@ -104,19 +104,22 @@ def resolve_student_images(
     """解析某学生最终使用的（作品图①, 过程图②）。
 
     优先级：
-    - 作品图①：student_works_images[sid] → showcase_photo（PR3 学生展示图）
+    - 展示图：student_works_images[sid] → 显式 showcase_photo → student_showcase_photos[sid]
       → batch.works_image（课程库默认图）→ run_screenshots[0]（运行效果图）
-    - 过程图②：student_process_images[sid] → batch.process_image（课程库默认图）
+    - 过程图：student_process_images[sid] → batch.process_image（课程库默认图）
       → code_screenshots[0]（代码截图）
 
+    个人图始终优先于默认图：个人图已设置时，即使课程默认图为空也应审查通过。
     最后一层兜底让「上传了运行效果图 / 代码截图但没单独设默认图」的批次也能通过审查，
     且渲染端与审查端共用本函数，保证审查通过的图片就是实际导出的图片。
     """
     works_map = _load_map(getattr(batch, "student_works_images", None))
+    showcase_map = _load_map(getattr(batch, "student_showcase_photos", None))
     process_map = _load_map(getattr(batch, "student_process_images", None))
     works = _first(
         works_map.get(str(student_id)),
         showcase_photo,
+        showcase_map.get(str(student_id)),
         getattr(batch, "works_image", None),
         _first_image(getattr(batch, "run_screenshots", None)),
     )
@@ -181,7 +184,7 @@ def check_export(
                         student_id=sid,
                         student_name=name,
                         code="missing_works_image",
-                        message=f"{label} 缺少作品图①，请先添加或设置课程默认图",
+                        message=f"{label} 缺少展示图，请先上传个人图或设置课程默认展示图",
                     )
                 )
             if not process:
@@ -190,7 +193,7 @@ def check_export(
                         student_id=sid,
                         student_name=name,
                         code="missing_process_image",
-                        message=f"{label} 缺少过程图②，请先添加或设置课程默认图",
+                        message=f"{label} 缺少过程图，请先上传个人图或设置课程默认过程图",
                     )
                 )
 

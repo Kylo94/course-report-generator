@@ -8,6 +8,14 @@ const BatchReportView = {
     <div>
       <!-- 未选择班级时的选择界面（卡片式） -->
       <div v-if="!config.class_id" class="class-select-page">
+        <div class="workbench-teacher-bar">
+          <span class="workbench-teacher-label">当前教师</span>
+          <el-select :model-value="currentTeacherId" placeholder="全部班级（未指定教师）" clearable
+            style="width:180px" @change="onTeacherChange">
+            <el-option v-for="t in teacherList" :key="t.id" :label="t.name" :value="t.id" />
+          </el-select>
+          <span class="workbench-teacher-hint">只显示该教师的班级，切换后即时刷新</span>
+        </div>
         <div class="class-select-hero">
           <h2>选择班级，开始生成报告</h2>
           <p>AI 将为班级每位学生生成专属课程报告</p>
@@ -149,7 +157,7 @@ const BatchReportView = {
               </div>
               <div v-if="courseLessonId" style="margin-top:10px;color:#67c23a;font-size:13px;">
                 ✅ 已选择课程：{{ selectedCourseLesson ? selectedCourseLesson.name : courseLessonId }}
-                <span v-if="selectedCourseLesson && selectedCourseLesson.default_showcase_image"> · 已带默认作品图</span>
+                <span v-if="selectedCourseLesson && selectedCourseLesson.default_showcase_image"> · 已带默认展示图</span>
                 <span v-if="selectedCourseLesson && selectedCourseLesson.default_process_image"> · 已带默认过程图</span>
               </div>
               <div v-else class="workflow-hint" style="margin-top:8px;">
@@ -518,43 +526,43 @@ const BatchReportView = {
                     @click="exportSingleReport(r)">导出报告</el-button>
                   <el-button v-if="batchId" size="small" link type="info"
                     @click="previewReport(r)">预览</el-button>
-                  <!-- P3: 作品图①（原展示图） -->
+                  <!-- P3: 个人展示图 -->
                   <el-upload
                     v-if="batchId"
                     :http-request="(opts) => handleShowcaseUpload(opts, r, 'works')"
                     :show-file-list="false" accept="image/jpeg,image/png,image/webp"
                   >
                     <el-button size="small" link type="warning"
-                      title="作品图①：显示在本学生报告的作品图位置，覆盖默认图">
-                      {{ showcasePhotos[r.student_id] ? '🖼️ 替换作品图①' : '📷 作品图①' }}
+                      title="展示图：显示在本学生报告的展示图位置，覆盖默认展示图">
+                      {{ showcasePhotos[r.student_id] ? '🖼️ 替换展示图' : '📷 展示图' }}
                     </el-button>
                   </el-upload>
                   <el-button v-if="showcasePhotos[r.student_id]" size="small" link type="danger"
-                    @click="handleShowcaseDelete(r, 'works')">删作品图①</el-button>
-                  <!-- P3: 过程图② -->
+                    @click="handleShowcaseDelete(r, 'works')">删展示图</el-button>
+                  <!-- P3: 过程图 -->
                   <el-upload
                     v-if="batchId"
                     :http-request="(opts) => handleShowcaseUpload(opts, r, 'process')"
                     :show-file-list="false" accept="image/jpeg,image/png,image/webp"
                   >
                     <el-button size="small" link type="warning"
-                      title="过程图②：显示在本学生报告的过程图位置，覆盖默认图">
-                      {{ processPhotos[r.student_id] ? '🖼️ 替换过程图②' : '📷 过程图②' }}
+                      title="过程图：显示在本学生报告的过程图位置，覆盖默认图">
+                      {{ processPhotos[r.student_id] ? '🖼️ 替换过程图' : '📷 过程图' }}
                     </el-button>
                   </el-upload>
                   <el-button v-if="processPhotos[r.student_id]" size="small" link type="danger"
-                    @click="handleShowcaseDelete(r, 'process')">删过程图②</el-button>
+                    @click="handleShowcaseDelete(r, 'process')">删过程图</el-button>
                 </span>
               </div>
-              <!-- P3: 已上传的作品图① / 过程图② 缩略图 -->
+              <!-- P3: 已上传的展示图 / 过程图 缩略图 -->
               <div v-if="showcasePhotos[r.student_id] || processPhotos[r.student_id]" style="margin-bottom:6px;display:flex;gap:12px;">
                 <div v-if="showcasePhotos[r.student_id]">
-                  <div style="font-size:11px;color:#909399;">作品图①</div>
+                  <div style="font-size:11px;color:#909399;">展示图</div>
                   <img :src="showcasePhotos[r.student_id]"
                     style="max-width:160px;max-height:100px;border-radius:4px;border:1px solid #ebeef5;" />
                 </div>
                 <div v-if="processPhotos[r.student_id]">
-                  <div style="font-size:11px;color:#909399;">过程图②</div>
+                  <div style="font-size:11px;color:#909399;">过程图</div>
                   <img :src="processPhotos[r.student_id]"
                     style="max-width:160px;max-height:100px;border-radius:4px;border:1px solid #ebeef5;" />
                 </div>
@@ -582,7 +590,7 @@ const BatchReportView = {
           <el-card v-if="workflowStep === 4" class="section-card workflow-step-card">
             <template #header>第 4 步 · 确认并导出</template>
             <div class="workflow-hint">
-              导出前需登记上课日期，并通过作品图① / 过程图②审查；按所选格式一次导出全部学生。
+              导出前需登记上课日期，并通过展示图 / 过程图审查；按所选格式一次导出全部学生。
             </div>
 
             <div class="export-settings-grid">
@@ -674,11 +682,29 @@ const BatchReportView = {
           <!-- 模板选择 -->
           <el-card class="section-card">
             <template #header>🎨 公共设置 · 模板</template>
-            <el-radio-group v-model="config.template_id" class="tpl-radio-group">
-              <el-radio v-for="t in templateList" :key="t.id" :value="t.id" class="tpl-option">
+            <div v-if="currentClassName && currentClassPresetTemplate" class="tpl-preset-hint">
+              本班已设预设模板：<b>{{ currentClassPresetTemplateName }}</b>，生成报告时自动采用。
+            </div>
+            <div v-if="recentCourseTemplates.length > 0" class="tpl-recent-block">
+              <div class="tpl-recent-label">最近使用</div>
+              <div class="tpl-recent-chips">
+                <el-tag v-for="t in recentCourseTemplates" :key="t.id"
+                  :effect="config.template_id === t.id ? 'dark' : 'plain'"
+                  :type="config.template_id === t.id ? 'primary' : 'info'"
+                  class="tpl-recent-chip" @click="onTemplateSelected(t.id)">
+                  {{ t.name }}
+                </el-tag>
+              </div>
+            </div>
+            <div class="tpl-recent-label" style="margin-top:8px;">全部课程模板</div>
+            <el-radio-group v-model="config.template_id" class="tpl-radio-group" @change="onTemplateChange">
+              <el-radio v-for="t in courseTemplateList" :key="t.id" :value="t.id" class="tpl-option">
                 {{ t.name }}
               </el-radio>
             </el-radio-group>
+            <div v-if="batchResults.length > 0" class="tpl-change-hint">
+              报告已按当前模板生成。更换模板后需重新生成报告，内容才会按新模板的设定更新。
+            </div>
           </el-card>
 
           <!-- 截图上传 -->
@@ -1006,7 +1032,7 @@ const BatchReportView = {
         homework_type: 'auto',  // PR1：作业题型 (qa/fill/fix/auto)
         course_stage: 'auto',   // 课程阶段：auto 自动识别 / beginner/basic/advanced/comprehensive 手动覆盖
         teacher_observation: '',
-        template_id: 'classic',
+        template_id: 'minimal',
         output_dir: '',
         screenshot_paths: [],
         run_screenshots: [],
@@ -1015,8 +1041,10 @@ const BatchReportView = {
       },
       classList: [],
       classSummaries: {},
+      teacherList: [],
       startingGitClassId: null,
       templateList: [],
+      recentTemplateIds: [],  // 最近使用的课程模板 ID（最近在前）
       screenshotUploading: false,
       screenshotCategory: 'code',
       batchRunning: false,
@@ -1053,7 +1081,7 @@ const BatchReportView = {
       // PR3: 学生展示图（每学生独有）
       // 结构: { [studentId]: { path, uploading } }
       showcasePhotos: {},
-      // P3: 学生过程图②（每学生独有）
+      // P3: 学生过程图（每学生独有）
       processPhotos: {},
       // PR3: 各学生上传中标记
       uploadingShowcase: {},
@@ -1065,6 +1093,9 @@ const BatchReportView = {
   },
 
   computed: {
+    currentTeacherId() {
+      return this.$root ? this.$root.currentTeacherId : null;
+    },
     objectivesCommentBlock() {
       const r = this.objectivesResult;
       if (!r) return '';
@@ -1083,6 +1114,30 @@ const BatchReportView = {
     },
     className() {
       return this.currentClass ? this.currentClass.name : '';
+    },
+    currentClassName() {
+      return this.className;
+    },
+    currentClassPresetTemplate() {
+      return this.currentClass ? (this.currentClass.preset_template_id || null) : null;
+    },
+    currentClassPresetTemplateName() {
+      const id = this.currentClassPresetTemplate;
+      if (!id) return '';
+      const t = this.templateList.find(x => x.id === id);
+      return t ? t.name : id;
+    },
+    /** 最近使用过的课程模板（按使用顺序，过滤掉已失效/阶段模板） */
+    recentCourseTemplates() {
+      const courseMap = new Map(this.courseTemplateList.map(t => [t.id, t]));
+      const result = [];
+      for (const id of this.recentTemplateIds || []) {
+        if (courseMap.has(id)) {
+          result.push(courseMap.get(id));
+          if (result.length >= 5) break;
+        }
+      }
+      return result;
     },
     bindingInfo() {
       const c = this.currentClass;
@@ -1137,9 +1192,14 @@ const BatchReportView = {
     generateBlockReason() {
       if (!this.config.class_id) return '请先选择班级';
       if (this.batchRunning) return '正在生成中，请稍候';
+      if (!this.config.template_id) return '请先选择报告模板';
       if (this.selectedGenerateIds.length === 0) return '请先勾选至少一名到课学生';
       if (this.isNoCode && !String(this.config.course_description || '').trim()) return '请先填写课程描述';
       return '';
+    },
+    /** 课程报告模板（过滤掉阶段报告模板） */
+    courseTemplateList() {
+      return (this.templateList || []).filter(t => (t.category || 'course') !== 'stage');
     },
     canGenerate() {
       return !this.generateBlockReason;
@@ -1161,7 +1221,7 @@ const BatchReportView = {
     /** 当前模板显示名（外观由模板决定，预设已合并进模板） */
     currentTemplateName() {
       const t = (this.templateList || []).find(x => x.id === this.config.template_id);
-      return t ? t.name : (this.config.template_id || '默认模板');
+      return t ? t.name : (this.config.template_id || '未选择模板');
     },
     /** P4: 已选格式的可读标签 */
     exportFormatLabel() {
@@ -1259,6 +1319,7 @@ const BatchReportView = {
 
   async mounted() {
     this.Router = Router;
+    await this.loadTeachers();
     await this.loadClasses();
     await this.loadClassSummaries();
     await this.loadTemplates();
@@ -1279,12 +1340,35 @@ const BatchReportView = {
   },
 
   methods: {
+    async loadTeachers() {
+      try {
+        const result = await API.teachers.list();
+        this.teacherList = result.items || [];
+      } catch (e) {
+        this.$message.error('加载教师列表失败: ' + e.message);
+      }
+    },
+
     async loadClasses() {
       try {
-        const result = await API.classes.list();
+        // 按当前教师过滤：未指定教师时显示全部班级
+        const result = await API.classes.list(this.currentTeacherId || undefined);
         this.classList = result.items || [];
       } catch (e) {
         this.$message.error('加载班级列表失败: ' + e.message);
+      }
+    },
+
+    async onTeacherChange(val) {
+      // 写回全局设置（教师页、班级管理页共用），并即时刷新班级列表
+      const tid = val || null;
+      try {
+        await API.settings.save({ current_teacher_id: tid });
+        if (this.$root) this.$root.currentTeacherId = tid;
+        await this.loadClasses();
+        await this.loadClassSummaries();
+      } catch (e) {
+        this.$message.error('切换教师失败: ' + e.message);
       }
     },
 
@@ -1337,19 +1421,61 @@ const BatchReportView = {
           API.settings.get().catch(() => ({})),
         ]);
         this.templateList = templates;
-        const savedDefault = settings.default_template_id || localStorage.getItem('crg_default_template');
-        if (savedDefault && this.templateList.some(t => t.id === savedDefault)) {
-          this.config.template_id = savedDefault;
-          // 一次性把旧的 localStorage 值迁移到用户设置
-          if (!settings.default_template_id && localStorage.getItem('crg_default_template')) {
-            API.settings.save({ default_template_id: savedDefault })
-              .then(() => localStorage.removeItem('crg_default_template'))
-              .catch(() => {});
-          }
-        }
+        this.recentTemplateIds = Array.isArray(settings.recent_template_ids)
+          ? settings.recent_template_ids : [];
       } catch (e) {
         console.error('加载模板列表失败:', e);
       }
+      // 兜底：当前选中的若是阶段模板，纠正为第一个课程模板
+      const courseList = this.courseTemplateList;
+      if (courseList.length > 0 && !courseList.some(t => t.id === this.config.template_id)) {
+        this.config.template_id = courseList[0].id;
+      }
+    },
+
+    /** 根据班级预设 / 最近使用自动选定模板。返回是否发生了切换 */
+    _autoPickTemplateForClass(classId) {
+      const courseList = this.courseTemplateList;
+      if (courseList.length === 0) return false;
+      const cls = this.classList.find(c => c.id === classId);
+      let picked = null;
+      // 优先级 1：班级预设模板
+      if (cls && cls.preset_template_id && courseList.some(t => t.id === cls.preset_template_id)) {
+        picked = cls.preset_template_id;
+      }
+      // 优先级 2：最近使用的模板
+      if (!picked) {
+        const recent = this.recentCourseTemplates;
+        if (recent.length > 0) picked = recent[0].id;
+      }
+      if (picked && picked !== this.config.template_id) {
+        this.config.template_id = picked;
+        return true;
+      }
+      return false;
+    },
+
+    /** 记录模板到「最近使用」（最近的排最前，去重，最多 8 个），异步持久化 */
+    _recordRecentTemplate(templateId) {
+      if (!templateId) return;
+      const ids = [templateId, ...(this.recentTemplateIds || []).filter(x => x && x !== templateId)].slice(0, 8);
+      this.recentTemplateIds = ids;
+      API.settings.save({ recent_template_ids: ids }).catch(() => {});
+    },
+
+    /** 点击「最近使用」快捷标签选模板 */
+    onTemplateSelected(id) {
+      if (id === this.config.template_id) return;
+      this.config.template_id = id;
+      this.onTemplateChange();
+    },
+
+    /** 更换模板：已有生成结果时提示需重新生成，并清空旧结果避免错配 */
+    onTemplateChange() {
+      if (this.batchResults.length === 0) return;
+      this.$message.warning('模板已更换，请重新生成报告以按新模板内容生成。');
+      this.batchResults = [];
+      this.batchTaskId = null;
     },
 
     async onClassSelected(classId) {
@@ -1357,6 +1483,9 @@ const BatchReportView = {
       // 否则 analysis 会拿到切换前的旧绑定，读到的自然是旧分支内容。
       await this.loadClasses();
       this.config.class_id = classId;
+      // 按班级预设 / 最近使用自动选定模板
+      const tplSwitched = this._autoPickTemplateForClass(classId);
+      if (tplSwitched) this.batchResults = [];
       this.workflowStep = 1;
       this.dataSourceMode = this.bindingInfo ? 'git' : 'manual';
       // 清空上一节课残留的生成状态：日期/名称/进度/草稿，避免第 2 步沿用旧记录
@@ -2290,6 +2419,9 @@ const BatchReportView = {
           ? (this.selectedCourseLesson.default_process_image || null) : null,
       };
 
+      // 记录本次使用的模板到「最近使用」
+      this._recordRecentTemplate(this.config.template_id);
+
       this.batchRunning = true;
       this.batchProgress = 1;
       this.batchProgressText = '正在启动生成任务…';
@@ -2643,7 +2775,7 @@ const BatchReportView = {
       }
     },
 
-    // ===== PR3 / P3: 学生图片（作品图① works / 过程图② process） =====
+    // ===== PR3 / P3: 学生图片（展示图 works / 过程图 process） =====
     async handleShowcaseUpload(opts, row, kind = 'works') {
       if (!this.batchId || !row) return;
       const file = opts.file;
@@ -2676,7 +2808,7 @@ const BatchReportView = {
           return r.json();
         });
 
-        const label = kind === 'process' ? '过程图②' : '作品图①';
+        const label = kind === 'process' ? '过程图' : '展示图';
         if (kind === 'process') {
           this.processPhotos = { ...this.processPhotos, [sid]: path };
         } else {
@@ -3048,7 +3180,7 @@ const BatchReportView = {
         this.dataSourceMode = hasBranchSource ? 'git' : (this.isNoCode ? 'text' : 'manual');
         this.courseDateManuallyEdited = true;
         this.courseAutoIdentified = !!String(this.config.course_topic || '').trim();
-        this.config.template_id = batch.template_id || 'classic';
+        this.config.template_id = batch.template_id || 'minimal';
         this.config.teacher_observation = batch.teacher_observation || '';
         this.batchId = batch.id;
 
@@ -3104,7 +3236,7 @@ const BatchReportView = {
         if (batch.student_showcase_photos && typeof batch.student_showcase_photos === 'object') {
           this.showcasePhotos = { ...batch.student_showcase_photos };
         }
-        // P3: 恢复每学生过程图②
+        // P3: 恢复每学生过程图
         if (batch.student_process_images && typeof batch.student_process_images === 'object') {
           this.processPhotos = { ...batch.student_process_images };
         }

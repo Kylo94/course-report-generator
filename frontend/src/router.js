@@ -25,8 +25,18 @@ const Router = {
     return params;
   },
 
-  navigate(name) {
-    window.location.hash = '#' + name;
+  navigate(name, params = null) {
+    // 可选查询参数：如 Router.navigate('classes', { teacher_id: 1 })
+    let hash = '#' + name;
+    if (params && typeof params === 'object') {
+      const qs = new URLSearchParams();
+      Object.entries(params).forEach(([k, v]) => {
+        if (v !== null && v !== undefined && v !== '') qs.set(k, String(v));
+      });
+      const s = qs.toString();
+      if (s) hash += '?' + s;
+    }
+    window.location.hash = hash;
   },
 
   start(app) {
@@ -45,10 +55,10 @@ const Router = {
   getTitle(route) {
     const titles = {
       dashboard: '首页',
-      drafts: '草稿管理',
+      drafts: '报告记录',
       students: '学生管理',
       growth: '成长档案',
-      classes: '班级管理',
+      classes: '教师与班级',
       teachers: '教师与班级',
       courses: '课程库',
       templates: '模板管理',

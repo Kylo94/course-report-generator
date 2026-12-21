@@ -301,6 +301,44 @@ class AIConversation:
         """缓存本轮输出。"""
         self.outputs[key] = value
 
+    # ------------ 模板驱动：按自定义提示词生成任意内容项 ------------
+
+    async def generate_custom_item(
+        self,
+        label: str,
+        prompt: str,
+        context: str = "",
+        temperature: float = 0.4,
+        expect_json: bool = True,
+    ) -> Any:
+        """按模板配置中该项的提示词生成内容，复用当前会话记忆。
+
+        label: 内容项显示名（写入提示词，让 AI 知道在生成什么）
+        prompt: 模板里配置的该项专属提示词
+        context: 附加上下文（课程主题、代码引用清单、知识点等）
+        expect_json: 是否按 JSON 解析；text 类型传 False
+        """
+        full_prompt = (
+            f"你是少儿编程/科技课程教学助手。请根据对话中已阅读的课程代码与内容，"
+            f"生成「{label}」这一项。\n\n"
+            f"【该项生成要求（来自报告模板配置）】\n{prompt}\n"
+        )
+        if context:
+            full_prompt += f"\n【课程上下文】\n{context}\n"
+        if expect_json:
+            full_prompt += (
+                "\n【输出格式】只输出 JSON（对象、数组或字符串列表均可，按上述要求），"
+                "不要任何解释文字、不要 Markdown 代码块。\n"
+            )
+        else:
+            full_prompt += "\n【输出格式】只输出该项文本本身，不要 JSON、不要解释。\n"
+
+        result_text = await self._call(full_prompt, temperature)
+        result_text = _strip_think_blocks(result_text).strip()
+        if expect_json:
+            return _extract_json(result_text)
+        return result_text
+
     # ------------ 步骤 0：读代码 ------------
 
     async def step_read_code(

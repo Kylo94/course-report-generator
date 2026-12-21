@@ -7,8 +7,13 @@ from pathlib import Path
 
 import pytest
 
-from backend.services.report_renderer import CUSTOM_TEMPLATES_DIR, TEMPLATES_DIR, list_templates
+from backend.services.report_renderer import (
+    CUSTOM_TEMPLATES_DIR,
+    TEMPLATES_DIR,
+    list_templates,
+)
 from backend.services.template_manager import (
+    BUILTIN_TEMPLATES,
     TemplateNotDeletableError,
     TemplateNotFoundError,
     _generate_unique_id,
@@ -19,6 +24,13 @@ from backend.services.template_manager import (
     render_template_preview,
     update_template_config,
 )
+
+# 当前真实存在的模板（随项目重构迁移过：classic/academic 已删除，python 已归入自定义）。
+# 测试一律基于这些真实模板，避免使用已不存在的模板导致误删或误报。
+BASE_TEMPLATE = "minimal"          # 内置课程模板，用作克隆来源
+BUILTIN_COURSE = "minimal"         # 内置课程模板，用于「内置不可删」断言
+BUILTIN_STAGE = "stage_default"    # 内置阶段模板
+CUSTOM_TEMPLATE = "python"         # 自定义模板（背景图自带 Logo）
 
 
 # =========================
@@ -81,10 +93,10 @@ class TestGenerateUniqueId:
         assert len(tid) > 0
 
     def test_no_collision_with_builtin(self) -> None:
-        """不会与内置模板 ID 冲突。"""
-        tid = _generate_unique_id("classic")
-        assert tid != "classic"
-        assert tid.startswith("classic_")
+        """不会与已存在的内置模板 ID 冲突。"""
+        tid = _generate_unique_id(BUILTIN_COURSE)
+        assert tid != BUILTIN_COURSE
+        assert tid.startswith(f"{BUILTIN_COURSE}_")
 
 
 # =========================
@@ -93,22 +105,22 @@ class TestGenerateUniqueId:
 
 
 class TestCreateTemplate:
-    def test_create_from_classic(self) -> None:
-        """从经典模板创建自定义模板。"""
+    def test_create_with_overrides(self) -> None:
+        """从内置模板克隆并覆盖主题字段。"""
         result = None
         try:
             result = create_template(
                 name="测试模板A",
                 description="这是一个测试模板",
-                base_template_id="classic",
+                base_template_id=BASE_TEMPLATE,
                 theme_overrides={"primary_color": "#FF0000"},
             )
             assert result["name"] == "测试模板A"
             assert result["description"] == "这是一个测试模板"
             assert result["is_builtin"] is False
-            assert result["parent_template"] == "classic"
+            assert result["parent_template"] == BASE_TEMPLATE
             assert result["page_size"] == "A4"
-            assert result["id"] != "classic"
+            assert result["id"] != BASE_TEMPLATE
 
             # 验证目录和文件存在（在 CUSTOM_TEMPLATES_DIR 中）
             template_dir = CUSTOM_TEMPLATES_DIR / result["id"]
@@ -121,9 +133,9 @@ class TestCreateTemplate:
             config = _read_config(result["id"], custom=True)
             assert config["name"] == "测试模板A"
             assert config["is_builtin"] is False
-            assert config["parent_template"] == "classic"
+            assert config["parent_template"] == BASE_TEMPLATE
             assert config["theme"]["primary_color"] == "#FF0000"
-            # 其他主题值应继承自经典模板
+            # 其他主题值应继承自基础模板
             assert config["theme"]["font_title"] == "Heiti SC"
             assert config["theme"]["font_size_body"] == 11
         finally:
@@ -131,21 +143,20 @@ class TestCreateTemplate:
                 try: delete_template(result["id"])
                 except Exception: pass
 
-    def test_create_from_academic(self) -> None:
-        """从学术模板创建。"""
+    def test_create_with_multiple_overrides(self) -> None:
+        """覆盖多个主题字段，未覆盖项继承基础模板。"""
         result = None
         try:
             result = create_template(
-                name="学术自定义",
-                description="基于学术风",
-                base_template_id="academic",
+                name="多字段覆盖",
+                description="",
+                base_template_id=BASE_TEMPLATE,
                 theme_overrides={
                     "primary_color": "#123456",
                     "font_title": "KaiTi",
                     "font_size_title": 20,
                 },
             )
-            assert result["parent_template"] == "academic"
             config = _read_config(result["id"])
             assert config["theme"]["primary_color"] == "#123456"
             assert config["theme"]["font_title"] == "KaiTi"
@@ -165,11 +176,12 @@ class TestCreateTemplate:
             result = create_template(
                 name="无覆盖模板",
                 description="",
-                base_template_id="classic",
+                base_template_id=BASE_TEMPLATE,
                 theme_overrides=None,
             )
             config = _read_config(result["id"])
-            assert config["theme"]["primary_color"] == "#2563EB"  # classic 的默认主色
+            base_cfg = _read_config(BASE_TEMPLATE, custom=False)
+            assert config["theme"]["primary_color"] == base_cfg["theme"]["primary_color"]
             assert config["theme"]["font_size_body"] == 11
         finally:
             if result:
@@ -198,7 +210,7 @@ class TestUpdateTemplateConfig:
         self.result = create_template(
             name="待更新模板",
             description="用于测试更新",
-            base_template_id="classic",
+            base_template_id=BASE_TEMPLATE,
         )
         self.template_id = self.result["id"]
         yield
@@ -227,9 +239,10 @@ class TestUpdateTemplateConfig:
         assert config["theme"]["primary_color"] == "#00FF00"
         assert config["theme"]["font_body"] == "KaiTi"
         assert config["theme"]["font_size_body"] == 14
-        # 未更新的字段保留
-        assert config["theme"]["secondary_color"] == "#EFF6FF"
-        assert config["theme"]["font_title"] == "Heiti SC"
+        # 未更新的字段保留（继承基础模板）
+        base_cfg = _read_config(BASE_TEMPLATE, custom=False)
+        assert config["theme"]["secondary_color"] == base_cfg["theme"]["secondary_color"]
+        assert config["theme"]["font_title"] == base_cfg["theme"]["font_title"]
 
     def test_update_none_values_ignored(self) -> None:
         """null 值不覆盖已有配置。"""
@@ -261,6 +274,40 @@ class TestUpdateTemplateConfig:
 
 
 # =========================
+# 阶段模板大标题测试
+# =========================
+
+
+class TestStageTemplateTitle:
+    @pytest.fixture(autouse=True)
+    def setup_and_cleanup(self):
+        self.result = create_template(
+            name="标题测试模板",
+            description="",
+            base_template_id="stage_default",
+            report_title="自定义大标题",
+        )
+        self.template_id = self.result["id"]
+        yield
+        if self.template_id:
+            try: delete_template(self.template_id)
+            except Exception: pass
+
+    def test_create_sets_report_title(self) -> None:
+        config = _read_config(self.template_id)
+        assert config["category"] == "stage"
+        assert config["report_title"] == "自定义大标题"
+
+    def test_update_report_title(self) -> None:
+        update_template_config(self.template_id, {"report_title": "改后标题"})
+        assert _read_config(self.template_id)["report_title"] == "改后标题"
+
+    def test_preview_uses_unsaved_title(self) -> None:
+        html = render_template_preview(self.template_id, {"report_title": "未保存标题"})
+        assert "未保存标题" in html
+
+
+# =========================
 # delete_template 测试
 # =========================
 
@@ -271,7 +318,7 @@ class TestDeleteTemplate:
         result = create_template(
             name="待删除模板",
             description="",
-            base_template_id="classic",
+            base_template_id=BASE_TEMPLATE,
         )
         template_id = result["id"]
         template_dir = CUSTOM_TEMPLATES_DIR / template_id
@@ -286,9 +333,12 @@ class TestDeleteTemplate:
             delete_template("nonexistent_xyz")
 
     def test_delete_builtin_by_id_set(self) -> None:
-        """通过 ID 集合阻止删除内置模板。"""
+        """通过 ID 集合阻止删除内置模板（不会真的删除）。"""
+        assert BUILTIN_COURSE in BUILTIN_TEMPLATES
         with pytest.raises(TemplateNotDeletableError):
-            delete_template("classic")
+            delete_template(BUILTIN_COURSE)
+        # 确认内置模板仍在
+        assert (TEMPLATES_DIR / BUILTIN_COURSE / "config.json").exists()
 
     def test_delete_builtin_by_config_flag(self) -> None:
         """通过 is_builtin 标志阻止（绕过 ID 集合检查）。"""
@@ -297,21 +347,21 @@ class TestDeleteTemplate:
         result = create_template(
             name="伪装内置",
             description="",
-            base_template_id="classic",
+            base_template_id=BASE_TEMPLATE,
         )
         template_id = result["id"]
         config_path = CUSTOM_TEMPLATES_DIR / template_id / "config.json"
         with open(config_path, "r", encoding="utf-8") as f:
             config = json.load(f)
         config["is_builtin"] = True
-        config["id"] = "classic_99"  # 避免被 ID 集合拦截
+        config["id"] = f"{template_id}_fake"  # 避免被 ID 集合拦截
         with open(config_path, "w", encoding="utf-8") as f:
             json.dump(config, f, ensure_ascii=False, indent=2)
 
         with pytest.raises(TemplateNotDeletableError):
             delete_template(template_id)
 
-        # 清理
+        # 清理：恢复标志后删除临时模板
         config["is_builtin"] = False
         with open(config_path, "w", encoding="utf-8") as f:
             json.dump(config, f, ensure_ascii=False, indent=2)
@@ -339,7 +389,7 @@ class TestListCustomTemplates:
             _tmp = create_template(
                 name="列表测试模板",
                 description="",
-                base_template_id="classic",
+                base_template_id=BASE_TEMPLATE,
             )
             custom = list_custom_templates()
             names = [t["name"] for t in custom]
@@ -358,21 +408,21 @@ class TestListCustomTemplates:
 class TestRenderTemplatePreview:
     def test_returns_html(self) -> None:
         """返回有效的 HTML 字符串。"""
-        html = render_template_preview("classic")
+        html = render_template_preview(BUILTIN_COURSE)
         assert isinstance(html, str)
         assert len(html) > 0
         assert "<!DOCTYPE html>" in html or "<html" in html
 
     def test_contains_sample_data(self) -> None:
         """包含示例数据。"""
-        html = render_template_preview("classic")
+        html = render_template_preview(BUILTIN_COURSE)
         assert "示例课程名称" in html
         assert "示例学生" in html
         assert "示例知识点1" in html
 
-    def test_academic_template(self) -> None:
-        """学术模板的预览。"""
-        html = render_template_preview("academic")
+    def test_cartoon_template(self) -> None:
+        """卡通模板的预览。"""
+        html = render_template_preview("cartoon")
         assert isinstance(html, str)
         assert len(html) > 0
 
@@ -408,14 +458,14 @@ class TestListTemplatesIntegration:
             created = create_template(
                 name="集成测试模板",
                 description="",
-                base_template_id="academic",
+                base_template_id=BASE_TEMPLATE,
             )
-            assert created.get("parent_template") == "academic"
-            # 验证数据库中也一致
+            assert created.get("parent_template") == BASE_TEMPLATE
+            # 验证列表中也一致
             all_templates = list_templates()
             match = next((t for t in all_templates if t["id"] == created["id"]), None)
             assert match is not None
-            assert match.get("parent_template") == "academic"
+            assert match.get("parent_template") == BASE_TEMPLATE
         finally:
             if created:
                 try:
@@ -429,18 +479,18 @@ class TestListTemplatesIntegration:
 # =========================
 
 
-class TestPythonBuiltinTemplate:
-    """python 预设模板：A4 背景图、无额外 Logo、内置不可删除。"""
+class TestPythonCustomTemplate:
+    """python 模板：已归入「我的模板」，A4 背景图自带 Logo，不需要额外 Logo。"""
 
-    def test_is_builtin_and_listed(self) -> None:
-        match = [t for t in list_templates() if t["id"] == "python"]
+    def test_is_custom_and_listed(self) -> None:
+        match = [t for t in list_templates() if t["id"] == CUSTOM_TEMPLATE]
         assert len(match) == 1
         assert match[0]["name"] == "python 模板"
-        assert match[0]["is_builtin"] is True
+        assert match[0]["is_builtin"] is False
         assert match[0]["page_size"] == "A4"
 
     def test_config_background_and_margins(self) -> None:
-        cfg = _read_config("python", custom=False)
+        cfg = _read_config(CUSTOM_TEMPLATE, custom=True)
         theme = cfg["theme"]
         assert theme["background_image"] == "/api/assets/python-frame.png"
         # 顶部避开图片自带 Logo，左右避开装饰箭头
@@ -458,12 +508,8 @@ class TestPythonBuiltinTemplate:
             w, h = im.size
         assert abs(w / h - 210 / 297) < 0.002
 
-    def test_cannot_delete_builtin(self) -> None:
-        with pytest.raises(TemplateNotDeletableError):
-            delete_template("python")
-
     def test_preview_has_no_extra_logo(self) -> None:
-        html = render_template_preview("python")
+        html = render_template_preview(CUSTOM_TEMPLATE)
         assert 'alt="Logo"' not in html
         assert "python-frame" in html or "data:image/png;base64" in html
 
@@ -472,10 +518,9 @@ class TestPythonBuiltinTemplate:
 # 其余内置模板：A4 边框安全区 + 独立 Logo
 # =========================
 
+# 当前真实存在的内置模板（classic/academic 已删除，可用背景图模板为 cartoon/科技前沿）
 # template_id -> (背景图文件名, 顶部最小边距, 左右最小边距, 底部最小边距)
 _FRAME_SAFE_MARGINS = {
-    "classic": ("bg4.png", 40, 30, 28),
-    "academic": ("bg2.png", 40, 30, 30),
     "cartoon": ("bg3.png", 44, 30, 32),
     "科技前沿": ("bg1.png", 40, 30, 38),
     "minimal": (None, 38, 26, 26),
@@ -520,11 +565,6 @@ class TestBuiltinTemplateFrames:
         with Image.open(img_path) as im:
             assert im.size == (1240, 1754)
             assert abs(im.width / im.height - 210 / 297) < 0.001
-
-    def test_academic_has_no_duplicate_css_frame(self) -> None:
-        css = (TEMPLATES_DIR / "academic" / "style.css").read_text("utf-8")
-        assert ".page::before" not in css
-        assert ".page::after" not in css
 
     def test_minimal_frame_keeps_safe_inset(self) -> None:
         css = (TEMPLATES_DIR / "minimal" / "style.css").read_text("utf-8")

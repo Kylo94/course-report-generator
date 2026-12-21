@@ -8,14 +8,12 @@ from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, Up
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.db import get_session
-from backend.models import BatchReport
 from backend.schemas.course import (
-    AutoRegisterRequest,
-    AutoRegisterResult,
     ChapterCreate,
     ChapterList,
     ChapterRead,
     ChapterUpdate,
+    CourseTreeResponse,
     ImportResult,
     LessonAIParseRequest,
     LessonAIParseResult,
@@ -25,6 +23,8 @@ from backend.schemas.course import (
     LessonRead,
     LessonSearchItem,
     LessonUpdate,
+    RefinedImportRequest,
+    RefinedImportResult,
     StageCreate,
     StageList,
     StageRead,
@@ -50,19 +50,31 @@ def _chapter_read(ch) -> ChapterRead:
     return ChapterRead.model_validate(ch)
 
 
-def _lesson_read(ls) -> LessonRead:
+def _loads(value, default):
     import json
 
-    try:
-        kps = json.loads(ls.knowledge_points or "[]")
-    except (ValueError, TypeError):
-        kps = []
+    if default is list:
+        try:
+            data = json.loads(value or "[]")
+            return [str(x) for x in data] if isinstance(data, list) else []
+        except (ValueError, TypeError):
+            return []
+    return value or ""
+
+
+def _lesson_read(ls) -> LessonRead:
     return LessonRead(
         id=ls.id,
         chapter_id=ls.chapter_id,
         name=ls.name,
-        knowledge_points=kps,
-        content=ls.content,
+        knowledge_points=_loads(ls.knowledge_points, list),
+        content=ls.content or "",
+        objectives=_loads(getattr(ls, "objectives", None), list),
+        process=getattr(ls, "process", "") or "",
+        homework=getattr(ls, "homework", "") or "",
+        vocabulary=_loads(getattr(ls, "vocabulary", None), list),
+        exercises=_loads(getattr(ls, "exercises", None), list),
+        source_path=getattr(ls, "source_path", None),
         default_showcase_image=ls.default_showcase_image,
         default_process_image=ls.default_process_image,
         source=ls.source,
@@ -70,6 +82,12 @@ def _lesson_read(ls) -> LessonRead:
         created_at=ls.created_at,
         updated_at=ls.updated_at,
     )
+
+
+# ==================== 完整课程树 ====================
+@router.get("/api/course-tree", response_model=CourseTreeResponse, summary="完整课程树（卡片式 UI）")
+async def get_course_tree(session: AsyncSession = Depends(get_session)) -> CourseTreeResponse:
+    return CourseTreeResponse.model_validate(await course_svc.get_course_tree(session))
 
 
 # ==================== 阶段 ====================
@@ -221,27 +239,26 @@ async def import_folder(
 
 
 @router.post(
+    "/api/course-lessons/import-refined",
+    response_model=RefinedImportResult,
+    summary="批量导入 AI 提炼的结构化讲义",
+)
+async def import_refined(
+    data: RefinedImportRequest, session: AsyncSession = Depends(get_session)
+) -> RefinedImportResult:
+    lessons = [x.model_dump() for x in data.lessons]
+    result = await course_svc.import_refined_lessons(
+        session, data.subject, lessons, data.clear_subject
+    )
+    return RefinedImportResult.model_validate(result)
+
+
+@router.post(
     "/api/course-lessons/ai-parse", response_model=LessonAIParseResult, summary="AI 识别录入"
 )
 async def ai_parse(data: LessonAIParseRequest) -> LessonAIParseResult:
     return LessonAIParseResult.model_validate(
         await course_svc.ai_parse_lesson(data.folder, data.text)
-    )
-
-
-@router.post(
-    "/api/course-lessons/auto-from-report",
-    response_model=AutoRegisterResult,
-    summary="报告自动登记",
-)
-async def auto_from_report(
-    data: AutoRegisterRequest, session: AsyncSession = Depends(get_session)
-) -> AutoRegisterResult:
-    batch = await session.get(BatchReport, data.batch_id)
-    if batch is None:
-        raise HTTPException(status_code=404, detail=f"批量报告不存在: {data.batch_id}")
-    return AutoRegisterResult.model_validate(
-        await course_svc.auto_register_from_batch(session, batch)
     )
 
 
@@ -261,6 +278,12 @@ async def create_lesson(
             name=data.name,
             knowledge_points=data.knowledge_points,
             content=data.content,
+            objectives=data.objectives,
+            process=data.process,
+            homework=data.homework,
+            vocabulary=data.vocabulary,
+            exercises=data.exercises,
+            source_path=data.source_path,
             default_showcase_image=data.default_showcase_image,
             default_process_image=data.default_process_image,
             source=data.source,

@@ -315,62 +315,6 @@ class TestPrintAndEditability:
         assert shape.width <= content_width + 1000
         assert abs(shape.width / shape.height - 2.0) < 0.01
 
-class TestClassicPdfStyle:
-    """Classic 模板的 PDF 风格 Word 版式测试。"""
-
-    def _classic_doc(self, record, **kwargs):
-        return _open_docx(generate(record, template_config=get_template_config("classic"), **kwargs))
-
-    def test_has_fullpage_background_anchor(self, full_record):
-        """背景图必须以 behindDoc 锚定在页眉中，才能在所有页面上显示。"""
-        doc = self._classic_doc(full_record)
-        header_xml = doc.sections[0].header._element.xml
-        assert "wp:anchor" in header_xml
-        assert 'behindDoc="1"' in header_xml
-
-    def test_classic_four_pages_and_a4(self, full_record):
-        doc = self._classic_doc(full_record)
-        section = doc.sections[0]
-        assert abs(section.page_width - Mm(210)) < 1000
-        assert abs(section.page_height - Mm(297)) < 1000
-        assert doc.element.xml.count("pageBreakBefore") == 3
-
-    def test_classic_uses_card_tables(self, full_record):
-        """知识点、内容、词汇、作业、评价都应使用卡片表格。"""
-        doc = self._classic_doc(full_record)
-        assert len(doc.tables) >= 8
-
-    def test_classic_effect_image_is_small_and_proportional(self, full_record, tmp_path):
-        from PIL import Image
-
-        image = tmp_path / "effect.png"
-        Image.new("RGB", (1200, 600), "#2563EB").save(image)
-        full_record.screenshot_paths = json.dumps([str(image)])
-
-        doc = self._classic_doc(full_record)
-        effect_shapes = [
-            shape for shape in doc.inline_shapes
-            if (shape._inline.docPr.get("descr") or "").startswith("项目运行效果")
-        ]
-        assert len(effect_shapes) == 1
-        shape = effect_shapes[0]
-        # 首页运行截图固定约 7.8cm 宽，不再占满正文宽度
-        assert shape.width <= Mm(80) + 1000
-        assert abs(shape.width / shape.height - 2.0) < 0.01
-
-    def test_classic_text_in_cards_is_editable(self, full_record):
-        """卡片表格里的文字也必须能读到（不是图片）。"""
-        doc = self._classic_doc(full_record, student_name="张三")
-        texts = [p.text for p in doc.paragraphs]
-        for table in doc.tables:
-            for row in table.rows:
-                for cell in row.cells:
-                    texts.extend(p.text for p in cell.paragraphs)
-        all_text = "\n".join(texts)
-        assert "张三" in all_text
-        assert "2025-06-15" in all_text
-        assert "课堂互动" in all_text
-
 class TestMinimalWord:
     """素白极简模板的 Word 版式测试。"""
 
@@ -395,7 +339,8 @@ class TestMinimalWord:
 class TestTemplateBackgrounds:
     """所有配置了 background_image 的模板，Word 都应带整页背景（与 PDF 一致）。"""
 
-    BACKGROUNDED = ("classic", "python", "academic", "cartoon", "科技前沿")
+    # classic / academic 模板已删除，仅保留当前真实存在且配置了背景图的模板
+    BACKGROUNDED = ("python", "cartoon", "科技前沿")
 
     @pytest.mark.parametrize("template_id", BACKGROUNDED)
     def test_background_anchored_in_header(self, full_record, template_id):

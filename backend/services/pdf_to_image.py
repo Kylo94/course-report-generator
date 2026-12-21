@@ -1,13 +1,13 @@
 """
-PDF → 长图转换服务
+报告 → 长图转换服务。
 
-在 PDF 导出后自动将 PDF 转为 JPG 长图。
-依赖：pdf2image + Pillow（已在 pyproject.toml 中）
-系统依赖：poppler（macOS: brew install poppler, Ubuntu: apt-get install poppler-utils）
+优先用浏览器直接把 HTML 截成整页 JPG（零系统依赖，与 PDF 渲染同一套 Chromium）；
+pdf2image 转换保留作兼容兜底，但它依赖系统 poppler，未安装时会静默失败。
 """
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 from PIL import Image
 from pdf2image import convert_from_path
@@ -15,6 +15,53 @@ from pdf2image import convert_from_path
 from backend.utils.logger import get_logger
 
 log = get_logger(__name__)
+
+
+async def html_to_long_image(
+    html: str,
+    output_path: str | Path,
+    *,
+    viewport_width: int = 900,
+    quality: int = 90,
+) -> str | None:
+    """用 Chromium 把完整 HTML 截成一张 JPG 长图（不依赖 poppler）。
+
+    output_path 的父目录会自动创建；失败返回 None 并写警告日志。
+    """
+    output_path = Path(output_path)
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        from playwright.async_api import async_playwright
+
+        from backend.paths import resolve_browser_executable
+
+        browser_info = resolve_browser_executable()
+        launch_kwargs: dict[str, Any] = {}
+        if browser_info:
+            launch_kwargs["executable_path"] = browser_info.path
+
+        async with async_playwright() as pw:
+            browser = await pw.chromium.launch(**launch_kwargs)
+            try:
+                page = await browser.new_page(
+                    viewport={"width": viewport_width, "height": 1200},
+                    device_scale_factor=1,
+                )
+                await page.set_content(html, wait_until="domcontentloaded", timeout=30000)
+                await page.wait_for_load_state("load", timeout=10000)
+                await page.screenshot(
+                    path=str(output_path),
+                    full_page=True,
+                    type="jpeg",
+                    quality=quality,
+                )
+            finally:
+                await browser.close()
+        log.info("HTML 长图已生成: %s", output_path.name)
+        return str(output_path)
+    except Exception as e:
+        log.warning("HTML 转长图失败: %s", e)
+        return None
 
 
 def pdf_to_long_image(

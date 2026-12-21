@@ -44,8 +44,8 @@ const DashboardView = {
         <el-col :span="8">
           <el-card class="dashboard-card" shadow="hover" @click="Router.navigate('drafts')">
             <el-icon :size="36" color="#67c23a" style="background:rgba(103,194,58,0.1);padding:12px;border-radius:12px;"><Document /></el-icon>
-            <h3>草稿管理</h3>
-            <p>查看、编辑、删除已保存的草稿</p>
+            <h3>报告记录</h3>
+            <p>查看课程报告与阶段报告，按类型筛选</p>
           </el-card>
         </el-col>
         <el-col :span="8">

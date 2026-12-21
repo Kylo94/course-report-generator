@@ -75,6 +75,12 @@ const API = {
       if (params.status) q.set('status', params.status);
       if (params.keyword) q.set('keyword', params.keyword);
       if (params.type) q.set('type', params.type);
+      if (params.report_type) q.set('report_type', params.report_type);
+      if (params.template_id) q.set('template_id', params.template_id);
+      if (params.date_from) q.set('date_from', params.date_from);
+      if (params.date_to) q.set('date_to', params.date_to);
+      if (params.sort_by) q.set('sort_by', params.sort_by);
+      if (params.sort_dir) q.set('sort_dir', params.sort_dir);
       if (params.page) q.set('page', params.page);
       if (params.page_size) q.set('page_size', params.page_size);
       const qs = q.toString();
@@ -82,7 +88,7 @@ const API = {
     },
     batchDelete(ids) { return API.post('/api/reports/batch-delete', { ids }); },
     updateStatus(id, status) { return API.patch(`/api/reports/${id}/status`, { status }); },
-    export(id, templateId = 'classic', layoutConfig = null, outputDir = null, screenshotPaths = null, codeScreenshots = null, homeworkScreenshots = null, runScreenshots = null, overrides = null) {
+    export(id, templateId = 'minimal', layoutConfig = null, outputDir = null, screenshotPaths = null, codeScreenshots = null, homeworkScreenshots = null, runScreenshots = null, overrides = null) {
       const body = { template_id: templateId };
       if (layoutConfig) body.layout_config = layoutConfig;
       if (outputDir) body.output_dir = outputDir;
@@ -93,7 +99,7 @@ const API = {
       if (overrides && Object.keys(overrides).length > 0) body.overrides = overrides;
       return API.post(`/api/reports/${id}/export`, body);
     },
-    exportWord(id, templateId = 'classic', layoutConfig = null, outputDir = null, screenshotPaths = null, codeScreenshots = null, homeworkScreenshots = null, runScreenshots = null, overrides = null) {
+    exportWord(id, templateId = 'minimal', layoutConfig = null, outputDir = null, screenshotPaths = null, codeScreenshots = null, homeworkScreenshots = null, runScreenshots = null, overrides = null) {
       const body = { template_id: templateId };
       if (layoutConfig) body.layout_config = layoutConfig;
       if (outputDir) body.output_dir = outputDir;
@@ -122,7 +128,7 @@ const API = {
       return API.post(`/api/batch-reports/${batchId}/evaluations/${studentId}/retry`, data);
     },
 
-    preview(id, templateId = 'classic', layoutConfig = null, screenshotPaths = null, codeScreenshots = null, homeworkScreenshots = null, runScreenshots = null, overrides = null) {
+    preview(id, templateId = 'minimal', layoutConfig = null, screenshotPaths = null, codeScreenshots = null, homeworkScreenshots = null, runScreenshots = null, overrides = null) {
       // 预览接口返回 HTML（非 JSON），需要用 fetch 直接获取文本
       const body = { template_id: templateId };
       if (layoutConfig) body.layout_config = layoutConfig;
@@ -219,6 +225,7 @@ const API = {
   },
 
   courses: {
+    tree() { return API.get('/api/course-tree'); },
     stages(courseType) { return API.get(`/api/course-stages${courseType ? '?course_type=' + encodeURIComponent(courseType) : ''}`); },
     createStage(data) { return API.post('/api/course-stages', data); },
     updateStage(id, data) { return API.patch(`/api/course-stages/${id}`, data); },
@@ -234,8 +241,8 @@ const API = {
     deleteLesson(id) { return API.delete(`/api/course-lessons/${id}`); },
     search(q, limit = 20) { return API.get(`/api/course-lessons/search?q=${encodeURIComponent(q)}&limit=${limit}`); },
     importFolder(folder) { return API.post('/api/course-lessons/import-folder', { folder }); },
+    importRefined(subject, lessons, clearSubject) { return API.post('/api/course-lessons/import-refined', { subject, lessons, clear_subject: !!clearSubject }); },
     aiParse(data) { return API.post('/api/course-lessons/ai-parse', data); },
-    autoFromReport(batchId) { return API.post('/api/course-lessons/auto-from-report', { batch_id: batchId }); },
     uploadImage(lessonId, kind, file) { return API.upload(`/api/course-lessons/${lessonId}/default-image?kind=${kind}`, file); },
   },
 
@@ -309,7 +316,7 @@ const API = {
     updateStatus(id, status) { return API.patch(`/api/batch-reports/${id}/status`, { status }); },
     delete(id) { return API.delete(`/api/batch-reports/${id}`); },
     batchDelete(ids) { return API.post('/api/batch-reports/batch-delete', { ids }); },
-    exportPdf(id, studentId, templateId = 'classic', outputDir = null, screenshotPaths = null, codeScreenshots = null, homeworkScreenshots = null, runScreenshots = null, overrides = null) {
+    exportPdf(id, studentId, templateId = 'minimal', outputDir = null, screenshotPaths = null, codeScreenshots = null, homeworkScreenshots = null, runScreenshots = null, overrides = null) {
       const body = { template_id: templateId };
       if (outputDir) body.output_dir = outputDir;
       if (screenshotPaths && screenshotPaths.length > 0) body.screenshot_paths = screenshotPaths;
@@ -319,7 +326,7 @@ const API = {
       if (overrides && Object.keys(overrides).length > 0) body.overrides = overrides;
       return API.post(`/api/batch-reports/${id}/export/${studentId}`, body);
     },
-    exportWord(id, studentId, templateId = 'classic', outputDir = null, screenshotPaths = null, codeScreenshots = null, homeworkScreenshots = null, runScreenshots = null, overrides = null) {
+    exportWord(id, studentId, templateId = 'minimal', outputDir = null, screenshotPaths = null, codeScreenshots = null, homeworkScreenshots = null, runScreenshots = null, overrides = null) {
       const body = { template_id: templateId };
       if (outputDir) body.output_dir = outputDir;
       if (screenshotPaths && screenshotPaths.length > 0) body.screenshot_paths = screenshotPaths;
@@ -341,7 +348,7 @@ const API = {
     // P4: 导出前审查 / 多选格式导出
     checkExport(id, payload) { return API.post(`/api/batch-reports/${id}/export-check`, payload || {}); },
     exportSelected(id, payload) { return API.post(`/api/batch-reports/${id}/export-selected`, payload); },
-    preview(id, studentId, templateId = 'classic', screenshotPaths = null, codeScreenshots = null, homeworkScreenshots = null, runScreenshots = null, overrides = null, presetId = null, courseDate = null) {
+    preview(id, studentId, templateId = 'minimal', screenshotPaths = null, codeScreenshots = null, homeworkScreenshots = null, runScreenshots = null, overrides = null, presetId = null, courseDate = null) {
       const body = { template_id: templateId };
       if (presetId) body.preset_id = presetId;
       if (courseDate) body.course_date = courseDate;
@@ -365,16 +372,19 @@ const API = {
   // P5: 阶段性课程报告
   // =====================
   stageReports: {
-    list(classId = null, studentId = null) {
+    list(classId = null, studentId = null, periodLabel = null) {
       const q = new URLSearchParams();
       if (classId) q.set('class_id', classId);
       if (studentId) q.set('student_id', studentId);
+      if (periodLabel) q.set('period_label', periodLabel);
       const qs = q.toString();
       return API.get('/api/stage-reports' + (qs ? '?' + qs : ''));
     },
     get(id) { return API.get(`/api/stage-reports/${id}`); },
+    templates() { return API.get('/api/stage-reports/templates/list'); },
     generate(payload) { return API.post('/api/stage-reports/generate', payload); },
     update(id, data) { return API.patch(`/api/stage-reports/${id}`, data); },
+    delete(id) { return API.delete(`/api/stage-reports/${id}`); },
     regenerate(id) { return API.post(`/api/stage-reports/${id}/regenerate-evaluation`, {}); },
     exportOne(id, body = {}) { return API.post(`/api/stage-reports/${id}/export`, body); },
     exportClass(classId, reportIds = null) {

@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>阶段性课程学习报告</title>
+<style>
+  @page { size: A4; margin: 0; }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 0; font-family: var(--font-body, "PingFang SC", "Microsoft YaHei", "Heiti SC", sans-serif); color: #1f2937; }
+
+  /* 一页 A4 固定画布；背景色 / 背景图由注入的 custom_style 覆盖 */
+  .page {
+    width: 210mm; height: 297mm;
+    padding: var(--page-margin-top, 10mm) var(--page-margin-right, 12mm) var(--page-margin-bottom, 10mm) var(--page-margin-left, 12mm);
+    margin: 0 auto; overflow: hidden; position: relative;
+    background-color: var(--bg-color, #ffffff);
+    background-image: var(--bg-image, none);
+    background-size: 100% 100%; background-position: center; background-repeat: no-repeat;
+    display: flex; flex-direction: column;
+  }
+
+  /* Logo：绝对定位，不占内容流（位置/尺寸/边距由 custom_style 注入） */
+  .report-logo { position: absolute; z-index: 5; object-fit: contain; }
+  .logo-top-left { top: var(--logo-top, 8mm); left: var(--logo-left, 10mm); }
+  .logo-top-right { top: var(--logo-top, 8mm); right: var(--logo-right, 10mm); }
+  .logo-bottom-left { bottom: var(--logo-bottom, 8mm); left: var(--logo-left, 10mm); }
+  .logo-bottom-right { bottom: var(--logo-bottom, 8mm); right: var(--logo-right, 10mm); }
+
+  h1 {
+    margin: 0 0 2.5mm; text-align: center; font-size: var(--fs-title, 18pt);
+    letter-spacing: 2px; color: var(--primary, #1e3a8a); flex: 0 0 auto;
+  }
+  .meta {
+    display: flex; gap: 8mm; flex-wrap: wrap; font-size: 10pt;
+    margin-bottom: 2.5mm; padding: 2mm 3mm; background: var(--secondary, #eff6ff);
+    border-radius: 2mm; border: 1px solid #dbeafe; flex: 0 0 auto;
+  }
+  .meta b { color: var(--primary, #1e3a8a); }
+
+  /* 报表主体：填满标题/meta 之外的全部高度，三分区按比例分配 */
+  .sheet {
+    flex: 1 1 auto; min-height: 0;
+    display: flex; flex-direction: column;
+    border: 1px solid #94a3b8;
+  }
+  .zone-courses { flex: var(--zone-courses, 5.5) 1 0; min-height: 0; display: flex; flex-direction: column; }
+  .zone-eval    { flex: var(--zone-eval, 2.2) 1 0; min-height: 0; display: flex; flex-direction: column; }
+  .zone-feedback{ flex: var(--zone-feedback, 2.2) 1 0; min-height: 0; display: flex; flex-direction: column; }
+
+  .zone-head {
+    background: var(--secondary, #dbeafe); color: var(--primary, #1e3a8a);
+    font-weight: 700; font-size: 11pt; padding: 1.2mm 2.5mm;
+    border-bottom: 1px solid #94a3b8; flex: 0 0 auto;
+  }
+  .zone-eval .zone-head, .zone-feedback .zone-head { border-top: 1px solid #94a3b8; }
+  .zone-body { flex: 1 1 auto; min-height: 0; overflow: hidden; }
+
+  table { width: 100%; height: 100%; border-collapse: collapse; font-size: 9pt; table-layout: fixed; }
+  th, td { border: 1px solid #94a3b8; padding: 1mm 1.8mm; vertical-align: middle; word-break: break-word; line-height: 1.25; }
+  th { text-align: left; }
+  .course-head th { background: #eef2ff; color: var(--primary, #1e3a8a); font-weight: 700; }
+  .col-no { width: 12mm; text-align: center; }
+  .col-name { width: 46mm; }
+  .kp { display: inline-block; margin: 0 0.8mm 0.5mm 0; padding: 0.2mm 1mm; background: #f1f5f9; border-radius: 1mm; font-size: 8pt; line-height: 1.3; }
+  .row-missing td { background: #f8fafc; color: #94a3b8; }
+  .missing-tag { color: #94a3b8; font-style: italic; }
+
+  .evaluation { padding: 2mm 2.5mm; font-size: var(--fs-body, 9.5pt); line-height: 1.5; white-space: pre-wrap; height: 100%; }
+  .feedback { padding: 2mm 2.5mm; background: #f8fafc; height: 100%; }
+  .feedback-line { font-size: var(--fs-body, 9.5pt); line-height: 1.8; color: #475569; margin-bottom: 1.5mm; }
+  .blank { display: inline-block; border-bottom: 1px solid #64748b; width: 112mm; vertical-align: -1mm; }
+
+  /* 课程较多时整体压缩一档，保证铺满的同时不溢出 */
+  .compact { --fs-body: 8.2pt; }
+  .compact th, .compact td { padding: 0.6mm 1.4mm; }
+  .compact .kp { font-size: 7.4pt; padding: 0.1mm 0.8mm; margin: 0 0.6mm 0.3mm 0; }
+  .compact h1 { margin-bottom: 2mm; }
+  .compact .meta { margin-bottom: 2mm; }
+  .compact .zone-head { font-size: 10pt; padding: 1mm 2mm; }
+  .compact .feedback-line { line-height: 1.6; margin-bottom: 1mm; }
+</style>
+<style>{{ custom_style|safe }}</style>
+</head>
+<body>
+<div class="page {{ compact }}">
+  {% if logo %}
+  <img class="report-logo logo-{{ logo.position }}" src="{{ logo.data_uri }}" style="width:{{ logo.width_mm }}mm;" alt="logo" />
+  {% endif %}
+
+  <h1>{{ report_title or '阶段性课程学习报告' }}</h1>
+  <div class="meta">
+    <span>班级：<b>{{ class_name }}</b></span>
+    <span>学生：<b>{{ student_name }}</b></span>
+    <span>阶段：<b>{{ period_label or '本阶段' }}</b></span>
+    <span>共 <b>{{ lessons|length }}</b> 节课</span>
+  </div>
+
+  <div class="sheet">
+    <div class="zone-courses">
+      <div class="zone-head">课程学习记录（{{ lessons|length }} 节）</div>
+      <div class="zone-body">
+        <table>
+          <thead>
+            <tr class="course-head">
+              <th class="col-no">课次</th>
+              <th class="col-name">课程名称</th>
+              <th>本节掌握知识点</th>
+            </tr>
+          </thead>
+          <tbody>
+          {% for lesson in lessons %}
+            <tr{% if lesson.status == 'missing' %} class="row-missing"{% endif %}>
+              <td class="col-no">{{ loop.index }}</td>
+              <td>{{ lesson.lesson_name }}</td>
+              <td>{% if lesson.status == 'missing' %}<span class="missing-tag">未参加 / 无评价记录</span>{% else %}{% for kp in lesson.knowledge_points %}<span class="kp">{{ kp }}</span>{% endfor %}{% endif %}</td>
+            </tr>
+          {% else %}
+            <tr><td class="col-no">—</td><td colspan="2">暂无课程记录</td></tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="zone-eval">
+      <div class="zone-head">阶段性教师评价</div>
+      <div class="zone-body">
+        <div class="evaluation">{{ evaluation }}</div>
+      </div>
+    </div>
+
+    <div class="zone-feedback">
+      <div class="zone-head">家长反馈（请家长填写后交给老师）</div>
+      <div class="zone-body">
+        <div class="feedback">
+          <div class="feedback-line">您最满意孩子的一点：<span class="blank"></span></div>
+          <div class="feedback-line">您希望老师加强的方面：<span class="blank"></span></div>
+          <div class="feedback-line">其他想对老师说的话：<span class="blank"></span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+<script>
+(function () {
+  // 教师评价文字过长时，逐级缩小字号，保证在分区内完整显示（不裁切）。
+  function fitEvaluation() {
+    var ev = document.querySelector('.evaluation');
+    if (!ev) return;
+    ev.style.fontSize = '';
+    // 读取模板/config 设定的基础字号（pt）
+    var base = parseFloat(window.getComputedStyle(ev).fontSize) * 72 / 96;
+    if (!base || isNaN(base)) base = 9.5;
+    var size = base;
+    var guard = 0;
+    while (ev.scrollHeight > ev.clientHeight + 1 && size > 6 && guard++ < 20) {
+      size -= 0.25;
+      ev.style.fontSize = size + 'pt';
+    }
+  }
+  if (document.readyState === 'complete') fitEvaluation();
+  else window.addEventListener('load', fitEvaluation, { once: true });
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitEvaluation);
+})();
+</script>
+</body>
+</html>

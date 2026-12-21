@@ -1,0 +1,38 @@
+{
+  "id": "stage_default",
+  "name": "阶段报告标准版",
+  "version": "1.0",
+  "is_builtin": true,
+  "parent_template": null,
+  "thumbnail": "",
+  "description": "一页 A4 表格：课程知识点汇总 + 阶段评价 + 家长反馈区，专用于阶段性课程报告",
+  "category": "stage",
+  "page_size": "A4",
+  "report_title": "阶段性课程学习报告",
+  "stage_layout": {
+    "courses": 5.5,
+    "eval": 2.2,
+    "feedback": 2.2
+  },
+  "theme": {
+    "primary_color": "#1E3A8A",
+    "secondary_color": "#DBEAFE",
+    "font_title": "Heiti SC",
+    "font_body": "PingFang SC",
+    "font_size_title": 20,
+    "font_size_body": 11,
+    "background_color": "#FFFFFF",
+    "background_image": "",
+    "page_margin_top": 13,
+    "page_margin_right": 14,
+    "page_margin_bottom": 13,
+    "page_margin_left": 14
+  },
+  "logo_config": {
+    "enabled": false,
+    "position": "top-right",
+    "size": 30,
+    "show_on_all_pages": false,
+    "margin": 9
+  }
+}

@@ -60,6 +60,35 @@ async def collect_last_lessons(
     ]
 
 
+async def collect_class_lessons(
+    session: AsyncSession, class_id: int, limit: int = 10
+) -> list[dict[str, Any]]:
+    """取该班最近 N 节课作为阶段报告统一基准（按日期升序返回）。
+
+    每条保留 evaluations 映射，供逐生判断该节是否参加/有评价。
+    与 collect_last_lessons 的个人口径不同：这里先按班级取课，再逐生对齐。
+    """
+    rows = (
+        await session.execute(
+            select(BatchReport)
+            .where(BatchReport.class_id == class_id)
+            .order_by(BatchReport.course_date.asc(), BatchReport.id.asc())
+        )
+    ).scalars().all()
+    base = rows[-limit:] if limit > 0 else []
+    out: list[dict[str, Any]] = []
+    for batch in base:
+        evals = _load_json(batch.evaluations, {})
+        out.append({
+            "lesson_name": batch.course_topic or "",
+            "knowledge_points": _load_json(batch.knowledge_points, []),
+            "course_date": batch.course_date or "",
+            "batch_id": batch.id,
+            "evaluations": evals if isinstance(evals, dict) else {},
+        })
+    return out
+
+
 async def list_class_students(
     session: AsyncSession, class_id: int
 ) -> list[Student]:
@@ -149,6 +178,7 @@ async def generate_stage_reports(
     limit: int = 10,
     use_ai: bool = True,
     student_ids: list[int] | None = None,
+    template_id: str = "stage_default",
 ) -> list[dict[str, Any]]:
     """按班级逐生生成阶段报告；已存在同班同学生同阶段则更新。"""
     klass = await session.get(Class, class_id)
@@ -160,14 +190,32 @@ async def generate_stage_reports(
         wanted = set(student_ids)
         students = [s for s in students if s.id in wanted]
 
+    # 班级统一基准：最近 limit 节课；逐生对齐，缺席的显式占位，保证每人都是 10 行
+    base_lessons = await collect_class_lessons(session, class_id, limit=limit)
+
     results: list[dict[str, Any]] = []
     for student in students:
-        lessons = await collect_last_lessons(session, student.id, limit=limit)
+        key = str(student.id)
+        lessons: list[dict[str, Any]] = []
+        for lesson in base_lessons:
+            has_record = key in lesson["evaluations"]
+            lessons.append({
+                "lesson_name": lesson["lesson_name"],
+                "knowledge_points": (
+                    lesson["knowledge_points"] if has_record
+                    else ["未参加 / 无评价记录"]
+                ),
+                "course_date": lesson["course_date"],
+                "batch_id": lesson["batch_id"],
+                "status": "attended" if has_record else "missing",
+            })
+        present = [item for item in lessons if item["status"] != "missing"]
         error: str | None = None
         evaluation = ""
         if use_ai:
+            # 只把真实有评价的课交给 AI，避免把占位行当成知识点写进评价
             evaluation, error = await _generate_evaluation(
-                session, student.id, student.name, lessons, period_label
+                session, student.id, student.name, present, period_label
             )
 
         existing = (
@@ -187,12 +235,14 @@ async def generate_stage_reports(
                 lessons_snapshot=json.dumps(lessons, ensure_ascii=False),
                 evaluation=evaluation,
                 status="draft",
+                template_id=template_id or "stage_default",
             )
             session.add(record)
         else:
             record = existing
             record.lessons_snapshot = json.dumps(lessons, ensure_ascii=False)
             record.evaluation = evaluation or record.evaluation
+            record.template_id = template_id or "stage_default"
             record.updated_at = datetime.now(UTC)
 
         await session.commit()
@@ -203,11 +253,13 @@ async def generate_stage_reports(
             "stage_report_id": record.id,
             "evaluation": record.evaluation,
             "lesson_count": len(lessons),
+            "attended_count": len(present),
+            "missing_count": len(lessons) - len(present),
             "error": error,
         })
         log.info(
-            "阶段报告生成: class=%s student=%s lessons=%s error=%s",
-            class_id, student.id, len(lessons), error,
+            "阶段报告生成: class=%s student=%s lessons=%s attended=%s missing=%s error=%s",
+            class_id, student.id, len(lessons), len(present), len(lessons) - len(present), error,
         )
     return results
 
@@ -217,12 +269,15 @@ async def list_stage_reports(
     *,
     class_id: int | None = None,
     student_id: int | None = None,
+    period_label: str | None = None,
 ) -> list[dict[str, Any]]:
     stmt = select(StageReport)
     if class_id is not None:
         stmt = stmt.where(StageReport.class_id == class_id)
     if student_id is not None:
         stmt = stmt.where(StageReport.student_id == student_id)
+    if period_label is not None:
+        stmt = stmt.where(StageReport.period_label == period_label)
     stmt = stmt.order_by(StageReport.created_at.desc(), StageReport.id.desc())
     records = list((await session.execute(stmt)).scalars().all())
 
@@ -253,7 +308,7 @@ async def update_stage_report(
     session: AsyncSession, report_id: int, data: dict[str, Any]
 ) -> StageReport:
     record = await get_stage_report(session, report_id)
-    for key in ("evaluation", "period_label", "status"):
+    for key in ("evaluation", "period_label", "status", "template_id"):
         if key in data and data[key] is not None:
             setattr(record, key, data[key])
     record.updated_at = datetime.now(UTC)
@@ -270,6 +325,11 @@ async def regenerate_evaluation(
     if student is None:
         return "", "学生不存在，无法重生成"
     lessons = _load_json(record.lessons_snapshot, [])
+    # 班级统一口径下快照含缺席占位，重生成评价时只喂真实有评价的课
+    lessons = [
+        item for item in lessons
+        if isinstance(item, dict) and item.get("status") != "missing"
+    ]
     evaluation, error = await _generate_evaluation(
         session, student.id, student.name, lessons, record.period_label or ""
     )

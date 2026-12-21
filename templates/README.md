@@ -137,7 +137,7 @@ my-template/
 {{ css_content | safe }}
 ```
 
-> 完整示例参考本目录下的 `classic/template.html`。
+> 完整示例参考本目录下的 `minimal/template.html` 或 `cartoon/template.html`。
 
 ### A4 版式约定（推荐）
 

@@ -64,14 +64,25 @@ const StudentsView = {
         <el-table-column prop="note" label="备注" min-width="120">
           <template #default="{ row }">{{ row.note || '-' }}</template>
         </el-table-column>
-        <el-table-column label="操作" width="330" fixed="right">
+        <el-table-column label="操作" width="180" fixed="right">
           <template #default="{ row }">
-            <el-button size="small" type="primary" plain @click="openGrowth(row)">成长档案</el-button>
-            <el-button size="small" @click="editStudent(row)">编辑</el-button>
-            <el-button size="small" @click="showTransferDialog(row)">转班</el-button>
-            <el-button size="small" @click="showEnrollDialog(row)">加班</el-button>
-            <el-button size="small" v-if="row.class_id" @click="unenroll(row)">退课</el-button>
-            <el-button size="small" type="danger" @click="deleteStudent(row)">删除</el-button>
+            <div class="student-row-actions">
+              <el-button link type="primary" size="small" @click="openGrowth(row)">成长档案</el-button>
+              <el-button link type="primary" size="small" @click="editStudent(row)">编辑</el-button>
+              <el-dropdown trigger="click" @command="cmd => onRowCommand(cmd, row)">
+                <el-button link type="primary" size="small" class="row-more-btn">
+                  更多<el-icon class="row-more-arrow"><arrow-down /></el-icon>
+                </el-button>
+                <template #dropdown>
+                  <el-dropdown-menu>
+                    <el-dropdown-item command="transfer">转班</el-dropdown-item>
+                    <el-dropdown-item command="enroll">加班（第二班）</el-dropdown-item>
+                    <el-dropdown-item command="unenroll" v-if="row.class_id">退课 / 休课</el-dropdown-item>
+                    <el-dropdown-item command="delete" divided class="row-danger-item">删除学生</el-dropdown-item>
+                  </el-dropdown-menu>
+                </template>
+              </el-dropdown>
+            </div>
           </template>
         </el-table-column>
       </el-table>
@@ -367,6 +378,13 @@ const StudentsView = {
       } finally {
         this.saving = false;
       }
+    },
+
+    onRowCommand(cmd, row) {
+      if (cmd === 'transfer') this.showTransferDialog(row);
+      else if (cmd === 'enroll') this.showEnrollDialog(row);
+      else if (cmd === 'unenroll') this.unenroll(row);
+      else if (cmd === 'delete') this.deleteStudent(row);
     },
 
     deleteStudent(row) {

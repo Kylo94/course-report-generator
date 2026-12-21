@@ -45,12 +45,18 @@ class BatchReport(Base):
         Text, nullable=True, default=None
     )  # JSON {word, phonetic, meaning, example}
 
+    # 模板驱动生成：按模板 generation.items 生成的各项内容
+    # JSON dict: {item_key → value}；模板决定生成哪些项及其渲染方式
+    generated_fields: Mapped[str | None] = mapped_column(
+        Text, nullable=True, default=None
+    )
+
     # 所有学生的评价（JSON dict: student_id → {name, evaluation}）
     evaluations: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
 
     # 模板
     template_id: Mapped[str] = mapped_column(
-        String(64), nullable=False, default="classic"
+        String(64), nullable=False, default="minimal"
     )
 
     # 截图

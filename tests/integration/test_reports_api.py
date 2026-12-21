@@ -378,9 +378,9 @@ class TestTemplateAPI:
         data = resp.json()
         assert len(data) >= 3
         ids = [t["id"] for t in data]
-        assert "classic" in ids
+        assert "minimal" in ids
         assert "cartoon" in ids
-        assert "academic" in ids
+        assert "python" in ids
         t0 = data[0]
         assert "name" in t0
         assert "description" in t0
@@ -389,10 +389,10 @@ class TestTemplateAPI:
 
     async def test_get_template_config(self, api_client) -> None:
         """GET /api/templates/{id}/config 返回完整配置。"""
-        resp = await api_client.get("/api/templates/classic/config")
+        resp = await api_client.get("/api/templates/minimal/config")
         assert resp.status_code == 200
         config = resp.json()
-        assert config["id"] == "classic"
+        assert config["id"] == "minimal"
         assert "theme" in config
         assert "primary_color" in config["theme"]
 
@@ -489,21 +489,21 @@ class TestExportPDF:
 
         resp = await api_client.post(
             f"/api/reports/{record_id}/export",
-            json={"template_id": "classic"},
+            json={"template_id": "minimal"},
         )
         assert resp.status_code == 200
         data = resp.json()
         assert "pdf_path" in data
         assert data["pdf_path"].endswith(".pdf")
         assert data["pdf_path"].startswith("/api/reports/pdf/")
-        assert data["template_id"] == "classic"
+        assert data["template_id"] == "minimal"
         assert data["page_size"] == "A4"
 
     async def test_export_not_found(self, api_client) -> None:
         """不存在的 record_id 返回 404。"""
         resp = await api_client.post(
             "/api/reports/99999/export",
-            json={"template_id": "classic"},
+            json={"template_id": "minimal"},
         )
         assert resp.status_code == 404
 
@@ -522,7 +522,7 @@ class TestExportPDF:
         assert resp.status_code == 400
 
     async def test_export_default_template(self, api_client) -> None:
-        """不指定 template_id 时使用 classic。"""
+        """不指定 template_id 时使用 minimal。"""
         student_id = await _create_student(api_client)
         cr = await api_client.post(
             "/api/reports",
@@ -539,7 +539,7 @@ class TestExportPDF:
         )
         assert resp.status_code == 200
         data = resp.json()
-        assert data["template_id"] == "classic"
+        assert data["template_id"] == "minimal"
 
     async def test_export_all_templates(self, api_client) -> None:
         """所有内置模板导出都不出错。"""
@@ -553,7 +553,7 @@ class TestExportPDF:
         )
         record_id = cr.json()["id"]
 
-        for tid in ("classic", "cartoon", "academic"):
+        for tid in ("minimal", "cartoon", "python"):
             resp = await api_client.post(
                 f"/api/reports/{record_id}/export",
                 json={"template_id": tid},
@@ -573,7 +573,7 @@ class TestExportPDF:
 
         await api_client.post(
             f"/api/reports/{record_id}/export",
-            json={"template_id": "classic"},
+            json={"template_id": "minimal"},
         )
 
         get_resp = await api_client.get(f"/api/reports/{record_id}")

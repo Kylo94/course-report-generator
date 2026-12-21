@@ -6,7 +6,7 @@
 function createEmptyPresetForm() {
   return {
     name: '',
-    template_id: 'classic',
+    template_id: 'minimal',
     background_color: '#FFFFFF',
     background_image: '',
     logo_enabled: true,

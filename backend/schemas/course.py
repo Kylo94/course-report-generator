@@ -69,6 +69,12 @@ class LessonBase(BaseModel):
 class LessonCreate(LessonBase):
     knowledge_points: list[str] = Field(default_factory=list)
     content: str = ""
+    objectives: list[str] = Field(default_factory=list)
+    process: str = ""
+    homework: str = ""
+    vocabulary: list[str] = Field(default_factory=list)
+    exercises: list[str] = Field(default_factory=list)
+    source_path: str | None = None
     default_showcase_image: str | None = None
     default_process_image: str | None = None
     source: str = "manual"
@@ -79,6 +85,12 @@ class LessonUpdate(BaseModel):
     name: str | None = Field(None, min_length=1, max_length=128)
     knowledge_points: list[str] | None = None
     content: str | None = None
+    objectives: list[str] | None = None
+    process: str | None = None
+    homework: str | None = None
+    vocabulary: list[str] | None = None
+    exercises: list[str] | None = None
+    source_path: str | None = None
     default_showcase_image: str | None = None
     default_process_image: str | None = None
     sort_order: int | None = Field(None, ge=0)
@@ -89,6 +101,12 @@ class LessonRead(LessonBase):
     id: int
     knowledge_points: list[str] = Field(default_factory=list)
     content: str
+    objectives: list[str] = Field(default_factory=list)
+    process: str = ""
+    homework: str = ""
+    vocabulary: list[str] = Field(default_factory=list)
+    exercises: list[str] = Field(default_factory=list)
+    source_path: str | None = None
     default_showcase_image: str | None
     default_process_image: str | None
     source: str
@@ -148,3 +166,74 @@ class LessonSearchItem(BaseModel):
     knowledge_points: list[str]
     default_showcase_image: str | None
     default_process_image: str | None
+
+
+# ---------- 结构化讲义批量导入 ----------
+class RefinedLesson(BaseModel):
+    """一份由在线 PPT 讲义 AI 提炼后的课程。"""
+    key: str
+    course_type: str
+    stage: str
+    chapter: str
+    lesson: str
+    source_path: str = ""
+    name: str = ""
+    objectives: list[str] = Field(default_factory=list)
+    knowledge_points: list[str] = Field(default_factory=list)
+    process: str = ""
+    homework: str = ""
+    vocabulary: list[str] = Field(default_factory=list)
+    exercises: list[str] = Field(default_factory=list)
+    slide_count: int = 0
+
+
+class RefinedImportRequest(BaseModel):
+    subject: str = Field(..., min_length=1)
+    lessons: list[RefinedLesson] = Field(default_factory=list)
+    clear_subject: bool = False  # 导入前清空该 course_type 的旧数据
+
+
+class RefinedImportResult(BaseModel):
+    stages: int = 0
+    chapters: int = 0
+    lessons: int = 0
+    skipped: int = 0
+
+
+# ---------- 课程树（卡片式 UI 用） ----------
+class CourseTreeLesson(BaseModel):
+    id: int
+    name: str
+    knowledge_points: list[str] = Field(default_factory=list)
+    objectives: list[str] = Field(default_factory=list)
+    process: str = ""
+    homework: str = ""
+    vocabulary: list[str] = Field(default_factory=list)
+    exercises: list[str] = Field(default_factory=list)
+    source_path: str | None = None
+    default_showcase_image: str | None = None
+    default_process_image: str | None = None
+    source: str = "manual"
+
+
+class CourseTreeChapter(BaseModel):
+    id: int
+    name: str
+    lessons: list[CourseTreeLesson] = Field(default_factory=list)
+
+
+class CourseTreeStage(BaseModel):
+    id: int
+    name: str
+    course_type: str
+    chapters: list[CourseTreeChapter] = Field(default_factory=list)
+
+
+class CourseTreeType(BaseModel):
+    name: str
+    stages: list[CourseTreeStage] = Field(default_factory=list)
+
+
+class CourseTreeResponse(BaseModel):
+    types: list[CourseTreeType] = Field(default_factory=list)
+    total_lessons: int = 0

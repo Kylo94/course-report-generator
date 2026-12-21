@@ -61,7 +61,8 @@ class TestStageReportsAPI:
         assert gen.status_code == 200, gen.text
         data = gen.json()
         assert data["total"] == 2
-        assert all(item["lesson_count"] == 1 for item in data["items"])
+        # 阶段报告按班级统一基准：seed 为该班造了 2 节课，每名学生都以这 2 节为基准
+        assert all(item["lesson_count"] == 2 for item in data["items"])
         report_id = data["items"][0]["stage_report_id"]
 
         patched = await api_client.patch(
@@ -85,7 +86,9 @@ class TestStageReportsAPI:
             mock_patch.stop()
         assert exported.status_code == 200, exported.text
         assert exported.json()["pdf_path"].endswith(".pdf")
-        assert (tmp_path / exported.json()["filename"]).exists()
+        # 导出落在 {日期}_{班级}/阶段报告/ 子目录，用返回的 path 字段定位真实文件
+        assert Path(exported.json()["path"]).exists()
+        assert exported.json()["filename"].endswith(".pdf")
         generator.return_value.generate.assert_awaited_once()
 
     async def test_regenerate_and_class_export(self, api_client, db_session, tmp_path):

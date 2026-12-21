@@ -63,9 +63,13 @@ async def api_create_template(body: dict) -> TemplateListItem:
 
     description = (body.get("description") or "").strip()
     theme_overrides = body.get("theme_overrides")
+    report_title = (body.get("report_title") or "").strip() or None
+    generation = body.get("generation")
 
     try:
-        result = create_template(name, description, base_id, theme_overrides)
+        result = create_template(
+            name, description, base_id, theme_overrides, report_title, generation
+        )
     except SvcTemplateNotFoundError as e:
         raise HTTPException(status_code=404, detail=str(e))
     except Exception as e:

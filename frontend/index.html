@@ -32,42 +32,44 @@
             <el-icon><home-filled /></el-icon>
             <span>首页</span>
           </el-menu-item>
-          <el-menu-item index="drafts">
-            <el-icon><Document /></el-icon>
-            <span>草稿管理</span>
-          </el-menu-item>
-          <el-menu-item index="batch">
-            <el-icon><Files /></el-icon>
-            <span>报告工作台</span>
-          </el-menu-item>
-          <el-menu-item index="students">
-            <el-icon><User /></el-icon>
-            <span>学生管理</span>
-          </el-menu-item>
-          <el-menu-item index="classes">
-            <el-icon><School /></el-icon>
-            <span>班级管理</span>
-          </el-menu-item>
-          <el-menu-item index="teachers">
-            <el-icon><user-filled /></el-icon>
-            <span>教师与班级</span>
-          </el-menu-item>
-          <el-menu-item index="courses">
-            <el-icon><Collection /></el-icon>
-            <span>课程库</span>
-          </el-menu-item>
-          <el-menu-item index="templates">
-            <el-icon><Setting /></el-icon>
-            <span>模板管理</span>
-          </el-menu-item>
-          <el-menu-item index="stage">
-            <el-icon><Document /></el-icon>
-            <span>阶段报告</span>
-          </el-menu-item>
-          <el-menu-item index="settings">
-            <el-icon><Tools /></el-icon>
-            <span>系统设置</span>
-          </el-menu-item>
+          <el-menu-item-group title="生成报告">
+            <el-menu-item index="batch">
+              <el-icon><Monitor /></el-icon>
+              <span>报告工作台</span>
+            </el-menu-item>
+            <el-menu-item index="drafts">
+              <el-icon><Document /></el-icon>
+              <span>报告记录</span>
+            </el-menu-item>
+            <el-menu-item index="stage">
+              <el-icon><data-analysis /></el-icon>
+              <span>阶段报告</span>
+            </el-menu-item>
+          </el-menu-item-group>
+          <el-menu-item-group title="基础数据">
+            <el-menu-item index="students">
+              <el-icon><User /></el-icon>
+              <span>学生管理</span>
+            </el-menu-item>
+            <el-menu-item index="teachers">
+              <el-icon><user-filled /></el-icon>
+              <span>教师与班级</span>
+            </el-menu-item>
+            <el-menu-item index="courses">
+              <el-icon><Collection /></el-icon>
+              <span>课程库</span>
+            </el-menu-item>
+          </el-menu-item-group>
+          <el-menu-item-group title="系统配置">
+            <el-menu-item index="templates">
+              <el-icon><picture-filled /></el-icon>
+              <span>模板管理</span>
+            </el-menu-item>
+            <el-menu-item index="settings">
+              <el-icon><Setting /></el-icon>
+              <span>系统设置</span>
+            </el-menu-item>
+          </el-menu-item-group>
         </el-menu>
       </el-aside>
 

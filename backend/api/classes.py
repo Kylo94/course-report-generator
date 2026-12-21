@@ -169,6 +169,7 @@ async def _to_read(session: AsyncSession, klass: Class) -> ClassRead:
         schedule_time=klass.schedule_time,
         repo_path=klass.repo_path,
         branch=klass.branch,
+        preset_template_id=klass.preset_template_id,
         teacher_id=klass.teacher_id,
         student_count=student_count,
         created_at=klass.created_at,

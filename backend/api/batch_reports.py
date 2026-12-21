@@ -21,7 +21,7 @@ from backend.services.report_renderer import (
     merge_layout_with_theme,
     wrap_preview_html,
 )
-from backend.services.pdf_to_image import pdf_to_long_image
+from backend.services.pdf_to_image import html_to_long_image, pdf_to_long_image
 from backend.utils.logger import get_logger
 
 # 单学生评价重试所需（延迟在端点内 import 其余重依赖，避免启动开销）
@@ -123,6 +123,8 @@ def _build_batch_record(
         content_items=_json.dumps(content_items_override, ensure_ascii=False) if content_items_override is not None else (batch.content_items or "[]"),
         vocabulary=_json.dumps(vocabulary_override, ensure_ascii=False) if vocabulary_override is not None else (batch.vocabulary or "{}"),
         homework=_json.dumps(homework_override, ensure_ascii=False) if homework_override is not None else (batch.homework or "{}"),
+        # 模板驱动生成：按模板 generation.items 生成的各项内容
+        generated_fields=getattr(batch, "generated_fields", None),
         logo_config=(
             _json.dumps(logo_config_override, ensure_ascii=False)
             if logo_config_override is not None
@@ -518,7 +520,7 @@ async def preview_batch_report(
                 else:
                     setattr(batch, key, value)
 
-    template_id = template_id or batch.template_id or "classic"
+    template_id = template_id or batch.template_id or "minimal"
     layout_config = body.get("layout_config")
 
     # 获取学生姓名和评价
@@ -634,7 +636,7 @@ async def export_batch_report(
     except BatchReportNotFoundError as e:
         raise HTTPException(status_code=404, detail=str(e))
 
-    template_id = template_id or batch.template_id or "classic"
+    template_id = template_id or batch.template_id or "minimal"
     layout_config = body.get("layout_config")
     output_dir = body.get("output_dir")
 
@@ -828,7 +830,7 @@ async def export_batch_word(
     except BatchReportNotFoundError as e:
         raise HTTPException(status_code=404, detail=str(e))
 
-    template_id = template_id or batch.template_id or "classic"
+    template_id = template_id or batch.template_id or "minimal"
     layout_config = body.get("layout_config")
     output_dir = body.get("output_dir")
 
@@ -983,7 +985,7 @@ async def _do_export_one(
     except BatchReportNotFoundError as e:
         return {"success": False, "error": str(e), "http_status": 404}
 
-    template_id = body.get("template_id") or batch.template_id or "classic"
+    template_id = body.get("template_id") or batch.template_id or "minimal"
     layout_config = body.get("layout_config")
     output_dir = body.get("output_dir")
 
@@ -1145,11 +1147,9 @@ async def _do_export_one(
                 await pdf_gen.generate(html, str(pdf_out), margin=pdf_margin)
                 custom_path = str(pdf_out)
                 if settings.image.enabled or want_long:
-                    jpg_path = pdf_to_long_image(
-                        str(pdf_out),
-                        output_path=str(img_out),
-                        dpi=settings.image.dpi,
-                        quality=settings.image.quality,
+                    # 直接用浏览器把整页 HTML 截成长图，不依赖 poppler
+                    jpg_path = await html_to_long_image(
+                        html, img_out, quality=settings.image.quality
                     )
 
             if docx_bytes is not None:
@@ -1161,16 +1161,17 @@ async def _do_export_one(
         except Exception as e:
             log.warning("批量报告自定义路径写入失败: %s", e)
 
-    # 10) PDF → JPG（默认路径下的）
-    if not jpg_path and pdf_path and (settings.image.enabled or want_long) and need_pdf_file:
+    # 10) 默认路径下的长图（直接用 HTML 截图，不依赖 poppler）
+    if not jpg_path and (settings.image.enabled or want_long):
         try:
-            jpg_path = pdf_to_long_image(
-                str(pdf_path),
-                dpi=settings.image.dpi,
-                quality=settings.image.quality,
+            default_img = Path(settings.report.output_dir) / (
+                f"batch_report_{batch_id}_{student_id}_long.jpg"
+            )
+            jpg_path = await html_to_long_image(
+                html, default_img, quality=settings.image.quality
             )
         except Exception as e:
-            log.warning("批量报告默认 PDF 转长图失败: %s", e)
+            log.warning("批量报告默认长图生成失败: %s", e)
 
     # 11) 状态更新（任何一个成功就标 finalized）
     if batch.status == "draft":
@@ -1335,7 +1336,7 @@ def _selected_student_ids(batch, body: dict) -> list[int]:
 @router.post(
     "/api/batch-reports/{batch_id}/export-check",
     response_model=dict,
-    summary="导出前审查（作品图①/过程图② + 日期登记）",
+    summary="导出前审查（展示图/过程图 + 日期登记）",
 )
 async def check_batch_export(
     batch_id: int,

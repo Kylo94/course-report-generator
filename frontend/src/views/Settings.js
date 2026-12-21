@@ -1,6 +1,6 @@
 /**
  * 系统设置组件
- * 允许用户修改运行时配置（AI 服务、默认模板、项目目录、图片转换参数等）
+ * 允许用户修改运行时配置（AI 服务、项目目录、图片转换参数等）
  */
 const SettingsView = {
   template: `
@@ -99,12 +99,6 @@ const SettingsView = {
           </div>
         </template>
         <el-form label-width="140px" size="small">
-          <el-form-item label="默认模板">
-            <el-select v-model="form.default_template_id" style="width:320px;" placeholder="选择默认报告模板">
-              <el-option v-for="t in templates" :key="t.id" :label="t.name" :value="t.id" />
-            </el-select>
-            <span style="margin-left:8px;color:#909399;font-size:12px;">批量生成时默认选中；也可在模板管理页设为默认</span>
-          </el-form-item>
           <el-form-item label="导出格式">
             <el-checkbox-group v-model="form.export_formats">
               <el-checkbox label="word">Word</el-checkbox>
@@ -253,7 +247,6 @@ const SettingsView = {
       form: {
         default_project_dir: '',
         custom_output_dir: '',
-        default_template_id: 'classic',
         export_formats: ['pdf', 'word'],
         image_dpi: 150,
         image_quality: 95,
@@ -286,7 +279,6 @@ const SettingsView = {
       defaults: null, // 保存初始值，用于恢复默认
 
       providers: [],
-      templates: [],
       providerLabels: {
         deepseek: 'DeepSeek',
         minimax: 'MiniMax',
@@ -351,22 +343,17 @@ const SettingsView = {
 
     async loadSettings() {
       try {
-        const [data, providers, templates] = await Promise.all([
+        const [data, providers] = await Promise.all([
           API.settings.get(),
           API.ai.providers().catch(() => []),
-          API.templates.list().catch(() => []),
         ]);
         this.providers = providers || [];
-        this.templates = templates || [];
         this.form = {
           ...this.form,
           ...data,
           llm_api_key: '', // 服务端不会返回明文 Key
           llm_temperature: { ...this._defaultTemperature(), ...(data.llm_temperature || {}) },
         };
-        if (!this.form.default_template_id && this.templates.length) {
-          this.form.default_template_id = this.templates[0].id;
-        }
         if (!this.defaults) {
           this.defaults = { ...data };
         }

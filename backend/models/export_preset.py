@@ -20,7 +20,7 @@ class ExportPreset(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     name: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
     template_id: Mapped[str] = mapped_column(
-        String(64), nullable=False, default="classic"
+        String(64), nullable=False, default="minimal"
     )
     # 背景：纯色 / 预设背景图 URL（/api/assets/...）或 data URI
     background_color: Mapped[str | None] = mapped_column(String(32), nullable=True)
