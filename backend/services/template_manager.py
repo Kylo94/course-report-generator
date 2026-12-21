@@ -14,7 +14,7 @@ from backend.services.report_renderer import CUSTOM_TEMPLATES_DIR, TEMPLATES_DIR
 # 内置模板 ID（不可删除/覆盖）：课程报告 3 个 + 阶段报告 1 个
 # 其余主题模板（python/小颗粒/大颗粒/Scratch/无人机/3D打印/机器人）已归入「我的模板」，可编辑可删除
 BUILTIN_TEMPLATES = {
-    "科技前沿", "minimal", "cartoon",
+    "tech_frontier", "minimal", "cartoon",
     "stage_default",
 }
 

@@ -42,6 +42,8 @@ class SettingsUpdate(BaseModel):
     export_formats: list[str] | None = None
     app_mode: Literal["personal", "campus"] | None = None
     current_teacher_id: int | None = None
+    log_retention_days: int | None = Field(default=None, ge=1, le=365)
+    log_auto_clean: bool | None = None
 
     llm_provider: Provider | None = None
     llm_api_key: str | None = Field(default=None, max_length=500)

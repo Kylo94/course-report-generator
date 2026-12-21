@@ -5,6 +5,7 @@ FastAPI 应用工厂
 """
 from __future__ import annotations
 
+import asyncio
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -15,6 +16,7 @@ from fastapi.staticfiles import StaticFiles
 from backend.api import api_router
 from backend.config import PROJECT_ROOT, get_settings
 from backend.db import dispose_engine, init_db
+from backend.services.log_manager import log_cleanup_loop
 from backend.utils.logger import get_logger, setup_logging
 
 # uvicorn 多进程 worker 不经过 main.py，在此确保日志初始化
@@ -47,8 +49,12 @@ async def lifespan(app: FastAPI):
     await init_db()
     log.info("数据库初始化完成")
 
+    # 日志定时清理（启动时执行一次，之后每 24 小时）
+    cleanup_task = asyncio.create_task(log_cleanup_loop())
+
     yield
 
+    cleanup_task.cancel()
     log.info("应用关闭中...")
     await dispose_engine()
     log.info("应用已关闭")

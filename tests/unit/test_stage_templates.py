@@ -24,7 +24,7 @@ class TestStageTemplateDiscovery:
         by_id = {t["id"]: t for t in all_tpls}
         assert by_id[DEFAULT_STAGE_TEMPLATE]["category"] == "stage"
         course_ids = [t["id"] for t in all_tpls if t.get("category") != "stage"]
-        for expected in ("python", "minimal", "cartoon", "科技前沿"):
+        for expected in ("python", "minimal", "cartoon", "tech_frontier"):
             assert expected in course_ids
         for removed in ("classic", "academic", "report_v2"):
             assert removed not in by_id

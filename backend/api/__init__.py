@@ -10,6 +10,7 @@ from backend.api import (
     export_presets,
     growth,
     import_export,
+    logs,
     projects,
     reports,
     scores,
@@ -38,5 +39,6 @@ api_router.include_router(reports.assets_router)
 api_router.include_router(batch_reports.router)
 api_router.include_router(templates_api.router)
 api_router.include_router(settings_api.router)
+api_router.include_router(logs.router)
 
 __all__ = ["api_router"]

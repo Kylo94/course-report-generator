@@ -15,7 +15,7 @@
 第 3 页 代码展示 + 核心词汇 + 能力提升
 第 4 页 课后作业 + 学生评价
 
-凡是配置了 background_image 的模板（classic/python/academic/cartoon/科技前沿、
+凡是配置了 background_image 的模板（classic/python/academic/cartoon/tech_frontier、
 用户自定义模板等）均使用 PDF 风格版式：背景图整页锚定在页眉，卡片式知识点/
 内容/词汇/作业/评价，固定尺寸截图；无背景图的模板沿用简洁原生版式（minimal 等）。
 """
@@ -1948,7 +1948,7 @@ def _build_document(
     # PDF 风格版式（整页背景 + 卡片）不再只按模板名判断：
     # 1) classic/minimal 始终使用（minimal 无背景图，但保留卡片与页边框）；
     # 2) 其余模板只要配置了 background_image 就使用，保证 Word 与 HTML/PDF 视觉一致。
-    # 注意：科技前沿等模板的 config.json 可能没有 id 字段，必须以主题配置为准。
+    # 注意：tech_frontier 等模板的 config.json 可能没有 id 字段，必须以主题配置为准。
     use_pdf_style = template_id in ("classic", "minimal") or bool(
         template_theme.get("background_image")
     )

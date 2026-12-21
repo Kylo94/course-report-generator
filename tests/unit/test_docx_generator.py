@@ -340,7 +340,7 @@ class TestTemplateBackgrounds:
     """所有配置了 background_image 的模板，Word 都应带整页背景（与 PDF 一致）。"""
 
     # classic / academic 模板已删除，仅保留当前真实存在且配置了背景图的模板
-    BACKGROUNDED = ("python", "cartoon", "科技前沿")
+    BACKGROUNDED = ("python", "cartoon", "tech_frontier")
 
     @pytest.mark.parametrize("template_id", BACKGROUNDED)
     def test_background_anchored_in_header(self, full_record, template_id):

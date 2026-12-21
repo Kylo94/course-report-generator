@@ -286,6 +286,10 @@ const API = {
   // =====================
   // 系统设置 API
   // =====================
+  logs: {
+    summary() { return API.get('/api/logs/summary'); },
+    cleanup(data) { return API.post('/api/logs/cleanup', data || {}); },
+  },
   settings: {
     get() { return API.get('/api/settings'); },
     save(data) { return API.put('/api/settings', data); },

@@ -202,6 +202,50 @@ const SettingsView = {
         </el-form>
       </el-card>
 
+      <el-card class="section-card" style="margin-bottom:16px;">
+        <template #header>
+          <div style="display:flex;align-items:center;gap:6px;">
+            <el-icon size="16"><Document /></el-icon>
+            <span>日志管理</span>
+            <el-tag size="small" type="info" style="margin-left:8px;">当前占用 {{ logSummary.total_size_human || '0 B' }}</el-tag>
+          </div>
+        </template>
+        <el-form label-width="140px" size="small">
+          <el-form-item label="自动清理">
+            <el-switch v-model="form.log_auto_clean" />
+            <span style="margin-left:10px;color:#909399;font-size:12px;">启动时及每 24 小时清理一次过期日志</span>
+          </el-form-item>
+          <el-form-item label="保留天数">
+            <el-input-number v-model="form.log_retention_days" :min="1" :max="365" size="small" />
+            <span style="margin-left:10px;color:#909399;font-size:12px;">仅清理超过该天数的滚动备份，当前日志保留</span>
+          </el-form-item>
+          <el-form-item label="日志文件">
+            <div style="width:100%;">
+              <el-table :data="logSummary.files" size="small" max-height="240" border>
+                <el-table-column prop="name" label="文件" min-width="150" />
+                <el-table-column prop="size_human" label="大小" width="90" />
+                <el-table-column prop="modified_at" label="修改时间" width="160" />
+                <el-table-column label="状态" width="90">
+                  <template #default="{ row }">
+                    <el-tag v-if="row.active" size="small" type="success">写入中</el-tag>
+                    <el-tag v-else size="small" type="info">备份</el-tag>
+                  </template>
+                </el-table-column>
+              </el-table>
+              <div style="margin-top:10px;display:flex;gap:8px;">
+                <el-button size="small" :loading="logLoading" @click="loadLogSummary">刷新</el-button>
+                <el-button size="small" type="warning" :loading="logCleaning" @click="cleanLogs">
+                  立即清理
+                </el-button>
+                <span style="color:#909399;font-size:12px;line-height:28px;">
+                  共 {{ logSummary.count || 0 }} 个文件 · {{ logSummary.total_size_human || '0 B' }}
+                </span>
+              </div>
+            </div>
+          </el-form-item>
+        </el-form>
+      </el-card>
+
       <div style="text-align:center;margin-top:20px;">
         <el-button type="primary" @click="saveSettings" :loading="saving">
           保存设置
@@ -252,6 +296,8 @@ const SettingsView = {
         image_quality: 95,
         image_enabled: true,
         auto_save_interval_seconds: 30,
+        log_retention_days: 7,
+        log_auto_clean: true,
         llm_provider: 'deepseek',
         llm_api_key: '',
         llm_base_url: '',
@@ -277,6 +323,10 @@ const SettingsView = {
       testing: false,
       showApiKey: false,
       defaults: null, // 保存初始值，用于恢复默认
+
+      logSummary: { files: [], count: 0, total_size_human: '0 B' },
+      logLoading: false,
+      logCleaning: false,
 
       providers: [],
       providerLabels: {
@@ -317,6 +367,7 @@ const SettingsView = {
   async mounted() {
     this.Router = Router;
     await this.loadSettings();
+    await this.loadLogSummary();
   },
 
   methods: {
@@ -434,6 +485,8 @@ const SettingsView = {
         image_quality: 95,
         image_enabled: true,
         auto_save_interval_seconds: 30,
+        log_retention_days: 7,
+        log_auto_clean: true,
         llm_provider: 'deepseek',
         llm_base_url: '',
         llm_default_model: 'deepseek-chat',
@@ -478,6 +531,30 @@ const SettingsView = {
 
     browseDir(path) {
       this.browseToDir(path);
+    },
+
+    async loadLogSummary() {
+      this.logLoading = true;
+      try {
+        this.logSummary = await API.logs.summary();
+      } catch (e) {
+        this.$message.error('加载日志信息失败: ' + e.message);
+      } finally {
+        this.logLoading = false;
+      }
+    },
+
+    async cleanLogs() {
+      this.logCleaning = true;
+      try {
+        const r = await API.logs.cleanup({ retention_days: this.form.log_retention_days });
+        this.$message.success(`已清理 ${r.deleted_count} 个文件，释放 ${r.freed_human}`);
+        await this.loadLogSummary();
+      } catch (e) {
+        this.$message.error('清理日志失败: ' + e.message);
+      } finally {
+        this.logCleaning = false;
+      }
     },
 
     confirmDirBrowser() {

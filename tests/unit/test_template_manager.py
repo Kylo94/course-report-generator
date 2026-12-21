@@ -518,11 +518,11 @@ class TestPythonCustomTemplate:
 # 其余内置模板：A4 边框安全区 + 独立 Logo
 # =========================
 
-# 当前真实存在的内置模板（classic/academic 已删除，可用背景图模板为 cartoon/科技前沿）
+# 当前真实存在的内置模板（classic/academic 已删除，可用背景图模板为 cartoon/tech_frontier）
 # template_id -> (背景图文件名, 顶部最小边距, 左右最小边距, 底部最小边距)
 _FRAME_SAFE_MARGINS = {
     "cartoon": ("bg3.png", 44, 30, 32),
-    "科技前沿": ("bg1.png", 40, 30, 38),
+    "tech_frontier": ("bg1.png", 40, 30, 38),
     "minimal": (None, 38, 26, 26),
 }
 

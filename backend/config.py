@@ -165,6 +165,9 @@ class Settings(BaseSettings):
     logo: LogoConfig = Field(default_factory=LogoConfig)
     image: ImageConvertConfig = Field(default_factory=ImageConvertConfig)
     llm: LLMConfig = Field(default_factory=LLMConfig)
+    # 日志保留策略（天）；启动时与每 24 小时自动清理一次
+    log_retention_days: int = 7
+    log_auto_clean: bool = True
 
     @classmethod
     def from_yaml(cls, yaml_path: Path | str) -> Settings:
@@ -507,6 +510,13 @@ def apply_user_settings(settings: Settings, user_data: dict[str, Any]) -> None:
         settings.app.app_mode = user_data["app_mode"]
     if "current_teacher_id" in user_data:
         settings.app.current_teacher_id = user_data["current_teacher_id"]
+    if "log_retention_days" in user_data:
+        try:
+            settings.log_retention_days = max(1, min(365, int(user_data["log_retention_days"])))
+        except (TypeError, ValueError):
+            pass
+    if "log_auto_clean" in user_data:
+        settings.log_auto_clean = bool(user_data["log_auto_clean"])
 
     for key, attr in LLM_USER_FIELDS.items():
         if key in user_data:
@@ -530,6 +540,8 @@ def _collect_user_data(settings: Settings) -> dict[str, Any]:
         "auto_save_interval_seconds": settings.draft.auto_save_interval_seconds,
         "app_mode": settings.app.app_mode,
         "current_teacher_id": settings.app.current_teacher_id,
+        "log_retention_days": settings.log_retention_days,
+        "log_auto_clean": settings.log_auto_clean,
         "llm_provider": settings.llm.provider,
         "llm_base_url": settings.llm.base_url or "",
         "llm_default_model": settings.llm.default_model,
