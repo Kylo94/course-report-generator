@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 from types import SimpleNamespace
 
-from backend.services.report_renderer import ReportRenderer
+from backend.services.report_renderer import ReportRenderer, _compute_page_density_from_pages
 from backend.services.template_generation import (
     build_render_pages,
     coerce_value,
@@ -54,12 +54,54 @@ class TestGenerationConfig:
         cards = coerce_value([{"kp": "A", "text": "B"}], "cards")
         assert cards == [{"kp": "A", "text": "B"}]
         assert coerce_value({"起飞": "平稳"}, "table") == [{"key": "起飞", "value": "平稳"}]
+        # 回归：字符串化列表字面量必须拆成多行，不再 str() 成一坨
+        literal = "['程序从 main 函数开始', '读取三个成绩', '输出结果']"
+        rows = coerce_value([{"key": "steps", "value": literal}], "table")
+        assert len(rows) == 3
+        # 每行都带序号标签，左列不再大片空白
+        assert rows[0] == {"key": "步骤1", "value": "程序从 main 函数开始"}
+        assert rows[1] == {"key": "步骤2", "value": "读取三个成绩"}
+        assert rows[2] == {"key": "步骤3", "value": "输出结果"}
+        # dict 的 list 值同样展开
+        rows2 = coerce_value({"steps": ["步骤一", "步骤二"]}, "table")
+        assert rows2 == [
+            {"key": "步骤1", "value": "步骤一"},
+            {"key": "步骤2", "value": "步骤二"},
+        ]
         assert coerce_value("hello", "text") == "hello"
         hw = coerce_value({"goal": "练习", "hints": ["提示1"]}, "homework")
         assert hw["hint"] == "提示1"
 
 
+class TestPageDensity:
+    def test_sparse_inner_page_gets_loose(self) -> None:
+        pages = {
+            1: [{"type": "text", "value": "任务"}, {"type": "images", "images": ["a"]}],
+            2: [{"type": "cards", "value": [{"kp": "A", "text": "短"}]}],
+            3: [{"type": "table", "value": [{"key": "k", "value": "v"}]}],
+        }
+        d = _compute_page_density_from_pages(pages)
+        assert d["p2"] == "density-loose"
+        assert d["p3"] == "density-loose"
+        assert d["p1"] == ""  # 封面页不参与舒展
+
+    def test_dense_page_not_loose(self) -> None:
+        long_text = "字" * 1400
+        pages = {2: [{"type": "text", "value": long_text}]}
+        d = _compute_page_density_from_pages(pages)
+        assert d["p2"] == "density-ultra"
+
+
 class TestDataDrivenRender:
+    def test_build_render_pages_normalizes_legacy_table_literal(self) -> None:
+        """回归：历史草稿里存成字符串化列表的 table，渲染时也要拆行。"""
+        literal = "['步骤一', '步骤二', '步骤三']"
+        fields = {"logic": [{"key": "steps", "value": literal}]}
+        pages = build_render_pages("cpp", fields, {})
+        logic_item = next(it for pg in pages.values() for it in pg if it["key"] == "logic")
+        assert len(logic_item["value"]) == 3
+        assert logic_item["value"][0]["value"] == "步骤一"
+
     def test_render_uses_generation_fields(self) -> None:
         fields = {
             "flight_task": "学习飞行任务。",
@@ -85,7 +127,7 @@ class TestDataDrivenRender:
             assert len(pages) == expected, f"{tid} 应有 {expected} 页，实际 {pages}"
 
     def test_render_pages_grouping(self) -> None:
-        pages = build_render_pages("drone", {"flight_task": "任务"}, {"effect_images": ["a.png"]})
+        pages = build_render_pages("drone", {"flight_task": "任务"}, {"works_images": ["a.png"]})
         assert 1 in pages and 4 in pages
         p1_keys = [i["key"] for i in pages[1]]
         assert "flight_task" in p1_keys

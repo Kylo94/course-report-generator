@@ -39,6 +39,9 @@ class BatchGenerateRequest(BaseModel):
     course_lesson_id: int | None = None
     works_image: str | None = None   # 作品图①（覆盖默认）
     process_image: str | None = None  # 过程图②（覆盖默认）
+    # 五维评分（生成前在第2步录入）：{student_id: {dimension_id: score(0-5)}}
+    # 用于让课评参考评分生成（委婉鼓励性），生成成功后写入 score_records。
+    scores: dict[int, dict[int, float]] = {}
 
 
 class BatchStudentResult(BaseModel):

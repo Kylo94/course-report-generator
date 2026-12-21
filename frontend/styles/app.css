@@ -392,23 +392,52 @@ body {
 .template-picker-label { font-size: 13px; color: #606266; white-space: nowrap; }
 .teacher-observation-panel { margin-top: 4px; }
 
-.image-source-row {
-  display: grid;
-  grid-template-columns: 260px minmax(0, 1fr);
-  gap: 18px;
-}
-@media (max-width: 1100px) { .image-source-row { grid-template-columns: 1fr; } }
-.image-source-block {
+/* 第3步 报告图片面板：默认图 + 截图，纵向分区，两个图片位清晰对齐 */
+.img-panel-block {
   border: 1px solid var(--border-soft);
   border-radius: 10px;
-  padding: 12px;
+  padding: 14px 16px;
+  margin-bottom: 14px;
+  background: #fcfdff;
   min-width: 0;
 }
-.image-source-title {
-  font-size: 13px;
+.img-panel-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+.img-panel-head-tabs { margin-bottom: 4px; }
+.img-panel-title {
+  font-size: 14px;
   font-weight: 600;
-  color: #606266;
-  margin-bottom: 10px;
+  color: #2b3a4a;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  white-space: nowrap;
+}
+.img-panel-sub {
+  font-size: 11px;
+  font-weight: 400;
+  color: #a0a8b5;
+}
+.img-panel-head-tabs .shot-category-tabs { margin-left: auto; }
+.img-panel-head-tabs .shot-upload { margin-left: 0; }
+.img-cat-note {
+  font-size: 12px;
+  color: #909399;
+  margin: 2px 0 2px;
+  min-height: 18px;
+}
+.img-empty-hint {
+  padding: 14px 16px;
+  color: #a0a8b5;
+  font-size: 12px;
+  border: 1px dashed #dcdfe6;
+  border-radius: 8px;
+  background: #fff;
 }
 .screenshot-caption {
   font-size: 11px;
@@ -580,6 +609,64 @@ body {
   border-radius: 8px;
 }
 
+/* 第2步：生成对象 + 五维评分卡片 */
+.generate-student-card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 12px;
+  max-height: 520px;
+  overflow: auto;
+  padding: 4px 2px;
+}
+
+.generate-student-card {
+  border: 1px solid var(--border-soft);
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: #fff;
+  transition: border-color .15s, box-shadow .15s;
+}
+
+.generate-student-card.is-checked {
+  border-color: #3b6ef6;
+  box-shadow: 0 0 0 2px rgba(59, 110, 246, .08);
+}
+
+.gsc-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 4px;
+}
+
+.gsc-level {
+  font-size: 12px;
+  color: #909399;
+  background: #f4f4f5;
+  border-radius: 10px;
+  padding: 1px 8px;
+}
+
+.gsc-muted {
+  font-size: 12px;
+  color: #c0c4cc;
+  padding: 10px 2px;
+}
+
+.score-readonly {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 6px 0;
+}
+
+.score-readonly-label {
+  font-size: 12px;
+  color: #909399;
+  margin-right: 2px;
+}
+
 .preview-more {
   margin-top: 16px;
 }
@@ -620,6 +707,41 @@ body {
   font-size: 12px;
   line-height: 1.7;
   word-break: break-all;
+}
+.git-folder-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 2px;
+}
+.git-folder-line b { color: #2b3a4a; }
+.git-folder-corrected-tip {
+  margin-top: 4px;
+  color: #409eff;
+  font-size: 12px;
+}
+.git-folder-hint-tip {
+  margin-top: 4px;
+  color: #e6a23c;
+  font-size: 12px;
+}
+/* 目标预览弹窗内的目录行 */
+.obj-folder-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.obj-folder-corrected {
+  margin-top: 4px;
+  color: #409eff;
+  font-size: 12px;
+}
+.obj-folder-hint {
+  margin-top: 4px;
+  color: #e6a23c;
+  font-size: 12px;
 }
 
 .workflow-progress-label {
@@ -1417,28 +1539,26 @@ body {
   text-overflow: ellipsis;
 }
 
-/* 截图上传：分类 tabs 等宽 + 上传卡与截图格同尺寸对齐 */
+/* 截图上传：分类 tabs 放在标题行右侧，上传卡与截图格同尺寸对齐 */
 .shot-category-tabs {
-  display: flex;
-  width: 100%;
-  margin-bottom: 10px;
-}
-
-.shot-category-tabs .el-radio-button {
-  flex: 1;
+  display: inline-flex;
 }
 
 .shot-category-tabs .el-radio-button__inner {
-  width: 100%;
-  padding: 8px 4px;
+  padding: 7px 14px;
   font-size: 12px;
 }
 
-/* 上传卡与截图项统一 120px 宽、100px 高 */
+/* 上传卡与截图项统一 120px 宽、100px 高，与截图网格保持一致 */
 .shot-upload .el-upload--picture-card {
   width: 120px;
   height: 100px;
   border-radius: 6px;
+  line-height: 100px;
+}
+
+@media (max-width: 900px) {
+  .img-panel-head-tabs .shot-category-tabs { margin-left: 0; }
 }
 
 /* 修复：EP 相邻按钮 margin-left:12px 特异性(0,2,0) 压过单类 .sidebar-btn，
@@ -1653,8 +1773,12 @@ body {
 .cl-fav-btn:hover { background: #6b4be0; }
 
 /* 统计条 */
-.cl-stats { display: flex; gap: 22px; color: #7a8699; font-size: 13px; margin-bottom: 14px; }
+.cl-stats { display: flex; align-items: center; gap: 22px; color: #7a8699; font-size: 13px; margin-bottom: 14px; }
 .cl-stats b { color: #2b3a4a; font-size: 16px; margin-right: 4px; }
+.cl-io-actions { display: flex; gap: 8px; margin-left: auto; }
+.cl-io-btn { display: inline-flex; align-items: center; gap: 4px; padding: 5px 11px; border: 1px solid #d7dfe9; border-radius: 6px; background: #fff; color: #42526e; font-size: 12px; cursor: pointer; transition: all .15s; }
+.cl-io-btn:hover:not(:disabled) { border-color: #409eff; color: #409eff; background: #f0f7ff; }
+.cl-io-btn:disabled { opacity: .45; cursor: not-allowed; }
 
 /* 方向标签 */
 .cl-tabs { display: flex; flex-wrap: wrap; gap: 8px; padding-bottom: 18px; border-bottom: 1px solid var(--border-soft); margin-bottom: 20px; }

@@ -27,7 +27,7 @@ from typing import Any, Callable
 from backend.llm.base import LLMProvider, get_provider
 from backend.schemas.project import ProjectMetaSchema
 from backend.schemas.student import StudentRead
-from backend.services.ai_conversation import AIConversation, HOMEWORK_TYPE_DEFAULT
+from backend.services.ai_conversation import AIConversation, HOMEWORK_TYPE_DEFAULT, _score_section
 from backend.services.course_stage import CourseStage
 from backend.utils.logger import get_logger
 
@@ -89,10 +89,13 @@ class AIOrchestrator:
         self._code_cache: str | None = None     # 代码内容缓存（避免重复读盘）
         self._shared_conv: AIConversation | None = None  # 批量共享会话
 
-    def _make_conversation(self, project=None) -> AIConversation:
-        """按项目语言创建对话（Python / C / C++）。"""
+    def _make_conversation(self, project=None, identity: str = "") -> AIConversation:
+        """按项目语言创建对话（Python / C / C++）。
+
+        identity: 模板/课程类型推导出的 AI 身份描述，注入到提示词开头。
+        """
         language = getattr(project, "language", "python") if project is not None else "python"
-        return AIConversation(self.provider, language=language)
+        return AIConversation(self.provider, language=language, identity=identity)
 
     # =========================
     # 单篇生成
@@ -478,6 +481,7 @@ class AIOrchestrator:
         observations: dict[int, str] | None = None,
         course_description: str = "",
         course_stage: CourseStage | None = None,
+        scores_by_student: dict[int, dict[str, float]] | None = None,
         progress_cb: Callable[[int, int], None] | None = None,
         cancel_cb: Callable[[], bool] | None = None,
     ) -> list:
@@ -485,6 +489,8 @@ class AIOrchestrator:
 
         无代码模式（course_description 非空）时使用 step_evaluation_no_code。
         observations: 逐学生观察 dict（key=student_id）。未填则用 teacher_observation 全局值。
+        scores_by_student: 逐学生五维评分 dict（key=student_id, value={维度名: 分数}），
+            评价会据此做委婉鼓励导向。
         progress_cb(done, total): 每完成一名学生评价后回调，用于真实进度上报。
         cancel_cb(): 返回 True 表示用户已取消，剩余任务不再发起。
         """
@@ -496,6 +502,7 @@ class AIOrchestrator:
         else:
             entry_comment = ""
         observations = observations or {}
+        scores_by_student = scores_by_student or {}
 
         # 构造课程内容上下文供评价参考（不包含作业——作业课后才完成，评价时不评价作业）
         _content_str_lines = []
@@ -507,6 +514,8 @@ class AIOrchestrator:
         async def _eval_one(student: StudentRead) -> str:
             # 优先用逐学生观察，回退到全局观察
             per_student_obs = observations.get(student.id) or teacher_observation
+            # 该学生的五维评分段落（委婉鼓励导向）
+            score_section = _score_section(scores_by_student.get(student.id))
             # 从共享会话创建子会话（复制全部记忆，不重复调用 LLM）
             conv = AIConversation.from_shared(self.provider, self._shared_conv)
             if is_no_code:
@@ -522,6 +531,7 @@ class AIOrchestrator:
                     course_description=course_description,
                     course_content_context=_content_str,
                     course_stage=course_stage,
+                    scores_section=score_section,
                 )
             return await conv.step_evaluation(
                 student_name=student.name,
@@ -534,6 +544,7 @@ class AIOrchestrator:
                 entry_comment=entry_comment,
                 course_content_context=_content_str,
                 course_stage=course_stage,
+                scores_section=score_section,
             )
 
         total = len(students)
@@ -706,16 +717,18 @@ class AIOrchestrator:
             get_ai_items,
             get_generation_config,
             coerce_value,
+            get_ai_identity,
         )
 
         existing_fields = existing_fields or {}
         ai_items = get_ai_items(template_id)
+        identity = get_ai_identity(template_id)
         log.info(
-            "模板驱动生成: template=%s ai项=%d topic=%s",
-            template_id, len(ai_items), course_topic,
+            "模板驱动生成: template=%s ai项=%d topic=%s identity=%s",
+            template_id, len(ai_items), course_topic, identity or "(默认)",
         )
 
-        conv = self._make_conversation(project)
+        conv = self._make_conversation(project, identity=identity)
         code_content = self._build_code_content(project) if project else ""
         entry_comment = self._get_entry_comment(project) if project else ""
         project_type = getattr(project, "project_type", "纯图文") if project else "纯图文"

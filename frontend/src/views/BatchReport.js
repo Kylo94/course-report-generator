@@ -184,8 +184,9 @@ const BatchReportView = {
                   </template>
                   <div class="mode-help-body" @click.stop>
                     <b>课程库</b>
-                    <ol><li>搜索课程名或知识点。</li>
-                      <li>点击结果选中课程，课程名与知识点自动带入。</li>
+                    <ol><li>按目录逐级选择：方向 › 阶段 › 章 › 课。</li>
+                      <li>或直接搜索课程名 / 知识点。</li>
+                      <li>选中课程后，课程名与知识点自动带入。</li>
                       <li>课程库只提供内容语料与默认图片，不会自动创建报告。</li></ol>
                   </div>
                 </el-popover>
@@ -196,7 +197,22 @@ const BatchReportView = {
             </div>
             <!-- P3: 课程库来源 -->
             <div v-if="dataSourceMode === 'course'" class="workflow-course-source" style="margin-top:12px;">
-              <div class="preview-label">搜索并选择课程</div>
+              <div class="preview-label">按目录逐级选择课程</div>
+              <el-cascader
+                v-model="courseCascadePath"
+                :options="courseTreeOptions"
+                :props="courseCascadeProps"
+                :show-all-levels="true"
+                filterable
+                clearable
+                placeholder="选择 方向 / 阶段 / 章 / 课"
+                style="width:100%;max-width:620px;"
+                @change="onCourseCascadeChange">
+              </el-cascader>
+              <div class="workflow-hint" style="margin-top:6px;">
+                按「课程方向 › 课程体系 › 单元 › 课程」逐级展开选择；也可在下方按关键词搜索。
+              </div>
+              <div class="preview-label" style="margin-top:16px;">或搜索并选择课程</div>
               <el-input v-model="courseSearchQ" placeholder="输入课程名或知识点搜索" clearable
                 @keyup.enter="searchCourseLessons" style="max-width:420px;">
                 <template #append><el-button @click="searchCourseLessons">搜索</el-button></template>
@@ -223,7 +239,7 @@ const BatchReportView = {
             <div v-if="dataSourceMode === 'manual'" class="workflow-folder-row">
               <el-input v-model="config.project_folder" placeholder="输入本课项目文件夹路径" size="default"
                 @change="onProjectFolderInput" />
-              <el-button @click="openDirBrowser">📂 浏览</el-button>
+              <el-button @click="openDirBrowser()">📂 浏览</el-button>
             </div>
             <div v-if="dataSourceMode === 'text'" class="workflow-text-source">
               <div class="preview-label">课程描述 <span style="color:#f56c6c;">*</span></div>
@@ -256,8 +272,19 @@ const BatchReportView = {
                 <el-button link type="info" @click="chooseManualMode">改用手动目录</el-button>
               </div>
               <div v-if="objectivesResult" class="workflow-result">
-                ✅ 已从提交推断 {{ objectivesResult.objectives.length }} 条目标；课程目录：
-                <b>{{ objectivesResult.lesson_folder || config.project_folder }}</b>
+                <div>✅ 已从提交推断 {{ objectivesResult.objectives.length }} 条目标。</div>
+                <div class="git-folder-line">
+                  <span>课程目录：<b>{{ config.project_folder || objectivesResult.lesson_folder }}</b></span>
+                  <el-button link type="primary" size="small" @click="openDirBrowser('git-folder')">
+                    ✏️ 手动更正目录
+                  </el-button>
+                </div>
+                <div v-if="lessonFolderCorrected" class="git-folder-corrected-tip">
+                  ✅ 目录已手动更正为 <b>{{ config.project_folder }}</b>，截图已按该目录重新识别。
+                </div>
+                <div v-else class="git-folder-hint-tip">
+                  识别可能不准（如刚对上一节课做了修改）？点「手动更正目录」选对文件夹，截图才能正确识别。
+                </div>
               </div>
               <div v-if="objectivesError" style="color:#f56c6c;font-size:12px;margin-top:6px;">{{ objectivesError }}</div>
             </div>
@@ -363,15 +390,33 @@ const BatchReportView = {
 
             <div class="preview-section">
               <div class="preview-section-head">
-                <span>👥 班级人员（{{ selectedGenerateIds.length }}/{{ studentList.length }} 人）</span>
+                <span>👥 生成对象与五维评分（{{ selectedGenerateIds.length }}/{{ studentList.length }} 人）</span>
                 <span>
                   <el-button link type="primary" size="small" @click="selectAllGenerate(true)">全选</el-button>
                   <el-button link size="small" @click="selectAllGenerate(false)">清空</el-button>
                 </span>
               </div>
-              <div class="generate-student-grid">
-                <div v-for="s in studentList" :key="s.id" class="generate-student-item">
-                  <el-checkbox v-model="generateChecked[s.id]">{{ s.name }}</el-checkbox>
+              <div class="workflow-hint" style="margin-bottom:10px;">
+                勾选本课生成课评的学生；拖动滑块为该生录入五维评分（0–5，默认 3）。课评会参考评分，以委婉鼓励的语气生成。
+              </div>
+              <div class="generate-student-card-grid">
+                <div v-for="s in studentList" :key="s.id" class="generate-student-card"
+                  :class="{ 'is-checked': generateChecked[s.id] }">
+                  <div class="gsc-head">
+                    <el-checkbox v-model="generateChecked[s.id]">
+                      <b>{{ s.name }}</b>
+                    </el-checkbox>
+                    <span class="gsc-level">{{ s.base_level || '入门' }}</span>
+                  </div>
+                  <score-panel
+                    v-if="generateChecked[s.id] && dimensions.length"
+                    :batch-id="null"
+                    :student-id="s.id"
+                    :dimensions="dimensions"
+                    :scores="scoreMap[s.id] || {}"
+                    @change="onScoreLocalChange"
+                  />
+                  <div v-else-if="!generateChecked[s.id]" class="gsc-muted">未勾选，不生成课评</div>
                 </div>
                 <div v-if="studentList.length === 0" class="workflow-hint warn">
                   该班级暂无学生，请先到「班级管理」添加。
@@ -417,79 +462,88 @@ const BatchReportView = {
             </div>
           </el-card>
 
-          <!-- 第 3 步：报告图片来源（模板默认 + 文件夹识别 + 学生自定义） -->
+          <!-- 第 3 步：报告图片（默认图 + 识别/上传截图） -->
           <el-card v-if="workflowStep === 3" class="section-card workflow-step-card">
             <template #header>
-              <span>🖼️ 报告图片（默认图 + 自定义图）</span>
+              <span>🖼️ 报告图片</span>
               <el-button link type="primary" size="small" style="float:right;"
-                :disabled="!config.project_folder" @click="_autoUploadScreenshots(config.project_folder, true)">
+                :disabled="!config.project_folder" @click="rescanScreenshots()">
                 从项目 截图/ 重新扫描
               </el-button>
             </template>
-            <div class="workflow-hint" style="margin-bottom:12px;">
-              默认图有两点来源：① 第 2 步所选模板的默认图片；② 项目文件夹中 <code>截图/</code> 子目录的图片（高级用法，按文件名归入运行 / 代码 / 作业 / 其他）。
-              每位学生还可在下方「学生评价」卡片单独上传展示图与过程图，覆盖默认图。
+            <div class="workflow-hint" style="margin-bottom:14px;">
+              报告模板使用两个图片位：<b>作品展示</b>（首页）与<b>过程/程序</b>（正文）。默认图来自模板或课程库；
+              也可从项目 <code>截图/</code> 目录扫描（按文件名归类），或在下方手动上传。每位学生还能在评价卡片里单独上传，覆盖默认图。
             </div>
-            <div class="image-source-row">
-              <div class="image-source-block">
-                <div class="image-source-title">① 模板默认图 · {{ currentTemplateName }}</div>
-                <div v-if="templateDefaultImages.length" class="screenshot-grid">
-                  <div v-for="img in templateDefaultImages" :key="img.url" class="screenshot-item">
-                    <img :src="img.url" :alt="img.label">
-                    <div class="screenshot-caption">{{ img.label }}</div>
-                  </div>
-                </div>
-                <div v-else class="workflow-hint">当前模板未配置默认图；模板中的图片位会使用下方识别到的截图。</div>
+
+            <!-- 默认图：来自模板 / 课程库 -->
+            <div class="img-panel-block">
+              <div class="img-panel-head">
+                <div class="img-panel-title">默认图 <span class="img-panel-sub">模板 / 课程库</span></div>
               </div>
-              <div class="image-source-block">
-                <div class="image-source-title">② 文件夹识别 + 手动上传（高级）</div>
+              <div v-if="templateDefaultImages.length" class="screenshot-grid">
+                <div v-for="img in templateDefaultImages" :key="img.url" class="screenshot-item">
+                  <img :src="img.url" :alt="img.label">
+                  <div class="screenshot-caption">{{ img.label }}</div>
+                </div>
+              </div>
+              <div v-else class="img-empty-hint">当前来源未提供默认图；图片位会使用下方上传/扫描的截图。</div>
+            </div>
+
+            <!-- 截图：扫描 / 上传 -->
+            <div class="img-panel-block">
+              <div class="img-panel-head img-panel-head-tabs">
+                <div class="img-panel-title">截图 <span class="img-panel-sub">扫描 / 上传</span></div>
                 <el-radio-group v-model="screenshotCategory" size="small" class="shot-category-tabs">
-                  <el-radio-button value="run">🚀 运行/效果</el-radio-button>
-                  <el-radio-button value="code">💻 代码</el-radio-button>
-                  <el-radio-button value="homework">📝 作业</el-radio-button>
-                  <el-radio-button value="general">🖼️ 其他</el-radio-button>
+                  <el-radio-button value="run">展示</el-radio-button>
+                  <el-radio-button value="code">过程/程序</el-radio-button>
+                  <el-radio-button value="homework">作业</el-radio-button>
+                  <el-radio-button value="general">其他</el-radio-button>
                 </el-radio-group>
                 <el-upload :http-request="handleScreenshotUpload" list-type="picture-card"
                   class="shot-upload" :show-file-list="false" accept="image/jpeg,image/png,image/webp"
                   :disabled="screenshotUploading">
-                  <el-icon><Plus /></el-icon>
+                  <el-tooltip content="上传到当前分类" placement="top">
+                    <el-icon><Plus /></el-icon>
+                  </el-tooltip>
                 </el-upload>
-                <div v-if="screenshotCategory === 'run'" class="screenshot-grid">
-                  <div v-for="(img, i) in config.run_screenshots" :key="'run-'+i" class="screenshot-item">
-                    <img :src="img" alt="运行截图">
-                    <el-button class="delete-btn" size="small" circle type="danger" @click="removeScreenshot('run', i)">
-                      <el-icon><Close /></el-icon>
-                    </el-button>
-                  </div>
-                  <div v-if="config.run_screenshots.length === 0" class="empty-category">暂无运行截图</div>
+              </div>
+              <div class="img-cat-note">{{ screenshotCategoryNote }}</div>
+              <div v-if="screenshotCategory === 'run'" class="screenshot-grid">
+                <div v-for="(img, i) in config.run_screenshots" :key="'run-'+i" class="screenshot-item">
+                  <img :src="img" alt="展示截图">
+                  <el-button class="delete-btn" size="small" circle type="danger" @click="removeScreenshot('run', i)">
+                    <el-icon><Close /></el-icon>
+                  </el-button>
                 </div>
-                <div v-if="screenshotCategory === 'code'" class="screenshot-grid">
-                  <div v-for="(img, i) in config.code_screenshots" :key="'code-'+i" class="screenshot-item">
-                    <img :src="img" alt="代码截图">
-                    <el-button class="delete-btn" size="small" circle type="danger" @click="removeScreenshot('code', i)">
-                      <el-icon><Close /></el-icon>
-                    </el-button>
-                  </div>
-                  <div v-if="config.code_screenshots.length === 0" class="empty-category">暂无代码截图</div>
+                <div v-if="config.run_screenshots.length === 0" class="empty-category">暂无展示截图</div>
+              </div>
+              <div v-if="screenshotCategory === 'code'" class="screenshot-grid">
+                <div v-for="(img, i) in config.code_screenshots" :key="'code-'+i" class="screenshot-item">
+                  <img :src="img" alt="过程/程序截图">
+                  <el-button class="delete-btn" size="small" circle type="danger" @click="removeScreenshot('code', i)">
+                    <el-icon><Close /></el-icon>
+                  </el-button>
                 </div>
-                <div v-if="screenshotCategory === 'homework'" class="screenshot-grid">
-                  <div v-for="(img, i) in config.homework_screenshots" :key="'hw-'+i" class="screenshot-item">
-                    <img :src="img" alt="作业截图">
-                    <el-button class="delete-btn" size="small" circle type="danger" @click="removeScreenshot('homework', i)">
-                      <el-icon><Close /></el-icon>
-                    </el-button>
-                  </div>
-                  <div v-if="config.homework_screenshots.length === 0" class="empty-category">暂无作业截图</div>
+                <div v-if="config.code_screenshots.length === 0" class="empty-category">暂无过程/程序截图</div>
+              </div>
+              <div v-if="screenshotCategory === 'homework'" class="screenshot-grid">
+                <div v-for="(img, i) in config.homework_screenshots" :key="'hw-'+i" class="screenshot-item">
+                  <img :src="img" alt="作业截图">
+                  <el-button class="delete-btn" size="small" circle type="danger" @click="removeScreenshot('homework', i)">
+                    <el-icon><Close /></el-icon>
+                  </el-button>
                 </div>
-                <div v-if="screenshotCategory === 'general'" class="screenshot-grid">
-                  <div v-for="(img, i) in config.screenshot_paths" :key="'gen-'+i" class="screenshot-item">
-                    <img :src="img" alt="截图">
-                    <el-button class="delete-btn" size="small" circle type="danger" @click="removeScreenshot('general', i)">
-                      <el-icon><Close /></el-icon>
-                    </el-button>
-                  </div>
-                  <div v-if="config.screenshot_paths.length === 0" class="empty-category">暂无其他截图</div>
+                <div v-if="config.homework_screenshots.length === 0" class="empty-category">暂无作业截图</div>
+              </div>
+              <div v-if="screenshotCategory === 'general'" class="screenshot-grid">
+                <div v-for="(img, i) in config.screenshot_paths" :key="'gen-'+i" class="screenshot-item">
+                  <img :src="img" alt="其他截图">
+                  <el-button class="delete-btn" size="small" circle type="danger" @click="removeScreenshot('general', i)">
+                    <el-icon><Close /></el-icon>
+                  </el-button>
                 </div>
+                <div v-if="config.screenshot_paths.length === 0" class="empty-category">暂无其他截图</div>
               </div>
             </div>
           </el-card>
@@ -739,15 +793,13 @@ const BatchReportView = {
                   上传中...
                 </span>
               </div>
-              <!-- P3: 五维评分组件 -->
-              <score-panel
-                v-if="batchId"
-                :batch-id="batchId"
-                :student-id="r.student_id"
-                :dimensions="dimensions"
-                :scores="scoreMap[r.student_id] || {}"
-                @saved="onScoreSaved"
-              />
+              <!-- 五维评分已在第2步录入，此处只读展示（课评已参考该评分生成） -->
+              <div v-if="dimensions.length && (scoreMap[r.student_id] || Object.keys(scoreMap).length)" class="score-readonly">
+                <span class="score-readonly-label">五维评分</span>
+                <el-tag v-for="d in dimensions" :key="d.id" size="small" type="info" effect="plain">
+                  {{ d.name }} {{ (scoreMap[r.student_id] || {})[d.id] != null ? (scoreMap[r.student_id] || {})[d.id] : 3 }}
+                </el-tag>
+              </div>
               <el-input v-model="r.evaluation" type="textarea" :rows="3"
                 maxlength="500" show-word-limit placeholder="输入该学生评价" />
               <div v-if="r.error" style="margin-top:4px;color:#f56c6c;font-size:12px;">{{ r.error }}</div>
@@ -836,7 +888,10 @@ const BatchReportView = {
       </div>
 
       <!-- 目录浏览器弹窗 -->
-      <el-dialog v-model="showDirBrowser" title="📂 浏览文件夹" width="550px">
+      <el-dialog v-model="showDirBrowser" :title="dirBrowserIsGitFolder ? '📂 更正课程目录' : '📂 浏览文件夹'" width="550px">
+        <div v-if="dirBrowserIsGitFolder" class="workflow-hint" style="margin-bottom:12px;">
+          请选择本节课实际所在的文件夹（截图通常在其中的 <code>截图/</code> 子目录）。选好后会自动重新识别截图。
+        </div>
         <div style="margin-bottom:12px;padding:8px 12px;background:#f5f7fa;border-radius:4px;font-size:13px;word-break:break-all;color:#606266;">
           当前位置：<strong>{{ dirBrowserPath || '（常用目录）' }}</strong>
         </div>
@@ -878,9 +933,17 @@ const BatchReportView = {
             <div>最近提交：{{ objectivesResult.last_commit.short_sha }} {{ objectivesResult.last_commit.message }}</div>
             <div>对比提交：{{ objectivesResult.previous_commit ? objectivesResult.previous_commit.short_sha + ' ' + objectivesResult.previous_commit.message : '（无）' }}</div>
             <div>解析到 {{ objectivesResult.added_line_count }} 行新增代码 · {{ objectivesResult.changed_files.length }} 个变更文件</div>
-            <div v-if="objectivesResult.lesson_folder">
-              课程目录：<strong>{{ objectivesResult.lesson_folder }}</strong>
-              <span v-if="!objectivesResult.lesson_folder_exists" style="color:#e6a23c;">（当前工作区不存在，请先切换工作区分支）</span>
+            <div v-if="objectivesResult.lesson_folder" class="obj-folder-row">
+              <span>课程目录：</span>
+              <strong>{{ config.project_folder || objectivesResult.lesson_folder }}</strong>
+              <el-button link type="primary" size="small" @click="openDirBrowser('git-folder')">✏️ 手动更正</el-button>
+              <span v-if="!objectivesResult.lesson_folder_exists && !lessonFolderCorrected" style="color:#e6a23c;">（当前工作区不存在，请先切换工作区分支）</span>
+            </div>
+            <div v-if="lessonFolderCorrected" class="obj-folder-corrected">
+              ✅ 已手动更正为 <strong>{{ config.project_folder }}</strong>，截图已按该目录重新识别。
+            </div>
+            <div v-else class="obj-folder-hint">
+              目录识别不准（如刚对上一节课做了修改）？可直接点「手动更正」选对文件夹，确保截图识别正确。
             </div>
           </div>
           <div v-if="objectivesResult.warnings.length" style="margin-top:10px;color:#e6a23c;font-size:12px;line-height:1.7;">
@@ -1007,6 +1070,8 @@ const BatchReportView = {
       // 当前 project_folder 是依据哪个「仓库|分支」推断出来的；
       // 绑定或工作区分支变化后要退回仓库根，否则后端会按旧目录做 path-limited 分析。
       objectivesFolderKey: null,
+      // Git 识别的课程目录是否被手动更正过（用于 UI 提示 + 避免被自动推断覆盖）
+      lessonFolderCorrected: false,
 
       // 分步向导
       workflowStep: 1,
@@ -1016,6 +1081,11 @@ const BatchReportView = {
       courseSearchResults: [],
       courseLessonId: null,
       selectedCourseLesson: null,
+      // 课程库逐级目录选择
+      courseTreeOptions: [],
+      courseCascadePath: [],
+      courseCascadeProps: { expandTrigger: 'hover', value: 'value', label: 'label', children: 'children' },
+      courseLessonMap: {},
       // P3: 五维评分（batchId → scores）
       dimensions: [],
       scoreMap: {},
@@ -1108,7 +1178,7 @@ const BatchReportView = {
       templateList: [],
       recentTemplateIds: [],  // 最近使用的课程模板 ID（最近在前）
       screenshotUploading: false,
-      screenshotCategory: 'code',
+      screenshotCategory: 'run',
       // 模板驱动生成的字段与标签（第 3 步检查）
       templateItems: [],
       generatedTagKey: '',
@@ -1162,6 +1232,10 @@ const BatchReportView = {
   computed: {
     currentTeacherId() {
       return this.$root ? this.$root.currentTeacherId : null;
+    },
+    /** 目录浏览器是否处于「手动更正 Git 课程目录」模式（供模板使用） */
+    dirBrowserIsGitFolder() {
+      return this._dirBrowserMode === 'git-folder';
     },
     objectivesCommentBlock() {
       const r = this.objectivesResult;
@@ -1261,6 +1335,11 @@ const BatchReportView = {
       if (this.batchRunning) return '正在生成中，请稍候';
       if (!this.config.template_id) return '请先选择报告模板';
       if (this.selectedGenerateIds.length === 0) return '请先勾选至少一名到课学生';
+      // 课程库模式内容来自所选课程，无需填写课程描述；仅「手动填写」模式要求描述。
+      if (this.dataSourceMode === 'course') {
+        if (!this.courseLessonId) return '请先从课程库选择一节课';
+        return '';
+      }
       if (this.isNoCode && !String(this.config.course_description || '').trim()) return '请先填写课程描述';
       return '';
     },
@@ -1286,6 +1365,16 @@ const BatchReportView = {
     /** 当前模板声明的生成项（用于第 3 步逐项检查） */
     templateContentItems() {
       return (this.templateItems || []).filter(i => i && i.key);
+    },
+    /** 当前截图分类的说明（与主模板的两个图片位对齐） */
+    screenshotCategoryNote() {
+      const notes = {
+        run: '「展示」对应报告首页的「作品展示」图片位。',
+        code: '「过程/程序」对应报告正文的「过程/程序展示」图片位。',
+        homework: '作业截图：当前课程模板没有独立的作业图片位，仅内置模板会用到，一般可留空。',
+        general: '其他截图：仅在内置模板中作为展示兜底；课程模板不单独展示，一般可留空。',
+      };
+      return notes[this.screenshotCategory] || '';
     },
     /** 默认图片：课程库默认图 / 已保存批次的默认图 */
     templateDefaultImages() {
@@ -1394,7 +1483,10 @@ const BatchReportView = {
     'config.homework_screenshots': { deep: true, handler: 'markAutosaveDirty' },
     // 进入第 2 步或课程目录变化时，刷新阶段芯片（含判断来源）
     workflowStep(step) {
-      if (step === 2) this.loadCourseStage();
+      if (step === 2) {
+        this.loadCourseStage();
+        if (!this.dimensions.length) this.loadDimensions();
+      }
       if (step === 3 && this.batchId && !this.dimensions.length) this.loadScores();
       if (step === 4) {
         if (!this.exportDate) this.exportDate = this.config.course_date || '';
@@ -1432,6 +1524,16 @@ const BatchReportView = {
   },
 
   methods: {
+    /**
+     * 第3步图片栏「从项目 截图/ 重新扫描」按钮（模板可调用）。
+     * Vue 3 在浏览器内编译模板时，下划线开头的方法不会挂到模板上下文，
+     * 直接 @click="_autoUploadScreenshots" 会抛 ReferenceError 且按钮无反应，
+     * 因此用这个公开方法转发。
+     */
+    rescanScreenshots() {
+      return this._autoUploadScreenshots(this.config.project_folder, true);
+    },
+
     async loadTeachers() {
       try {
         const result = await API.teachers.list();
@@ -1629,6 +1731,8 @@ const BatchReportView = {
       // 清空上一节课残留的生成状态：日期/名称/进度/草稿，避免第 2 步沿用旧记录
       this.resetLessonState();
       this.loadFirstStudentId(classId);
+      // 预加载评分维度，供第2步五维评分卡片使用（生成前录入）
+      if (!this.dimensions.length) this.loadDimensions();
       // 已绑定分支的班级：把项目文件夹切到该班级绑定的仓库工程根目录
       this._applyClassRepoRoot(classId);
       await this.refreshWorkspaceStatus();
@@ -1854,6 +1958,7 @@ const BatchReportView = {
       this.selectAllExport = true;
       this.observations = {};
       this.objectivesResult = null;
+      this.lessonFolderCorrected = false;
       this.objectivesError = '';
       this.objectivesCommentDraft = '';
       this.writeHeaderResult = null;
@@ -1875,6 +1980,17 @@ const BatchReportView = {
       // 目录也重置：进班级后由 _applyClassRepoRoot 重新定位到绑定仓库根
       this.config.project_folder = '';
       this.objectivesFolderKey = null;
+      // 截图与默认图也必须清空：否则上一节课（如 C++ 课程）扫描/上传的截图会
+      // 残留到下一节课，被当成新报告的「作品展示/程序展示」默认图串课。
+      this.config.run_screenshots = [];
+      this.config.code_screenshots = [];
+      this.config.homework_screenshots = [];
+      this.config.screenshot_paths = [];
+      this.batchDefaultImages = { works: '', process: '' };
+      this.selectedCourseLesson = null;
+      this.courseLessonId = null;
+      this._lastScannedFolder = '';
+      this.screenshotCategory = 'run';
       this.resetSharedContent();
     },
 
@@ -1914,9 +2030,49 @@ const BatchReportView = {
     chooseCourseMode() {
       this.dataSourceMode = 'course';
       this.isNoCode = true;  // 课程库内容以知识点为准，无需分析代码
-      if (!this.courseSearchResults.length && !this.courseLessonId) {
-        this.searchCourseLessons();
+      // 目录逐级选择为主入口，懒加载课程树；搜索结果不预先铺开，由用户主动搜索。
+      if (!this.courseTreeOptions.length) {
+        this.loadCourseTree();
       }
+    },
+    /** 加载课程树并构建级联选择器选项（方向 › 阶段 › 章 › 课） */
+    async loadCourseTree() {
+      try {
+        const tree = await API.courses.tree();
+        const options = [];
+        const lessonMap = {};
+        for (const t of (tree.types || [])) {
+          const tNode = { value: 'type:' + t.name, label: t.name, children: [] };
+          for (const st of (t.stages || [])) {
+            const stNode = { value: 'stage:' + st.id, label: st.name, children: [] };
+            for (const ch of (st.chapters || [])) {
+              const chNode = { value: 'chapter:' + ch.id, label: ch.name, children: [] };
+              for (const ls of (ch.lessons || [])) {
+                const val = 'lesson:' + ls.id;
+                chNode.children.push({ value: val, label: ls.name });
+                lessonMap[val] = {
+                  ...ls,
+                  path: { course_type: t.name, stage: st.name, chapter: ch.name }
+                };
+              }
+              if (chNode.children.length) stNode.children.push(chNode);
+            }
+            if (stNode.children.length) tNode.children.push(stNode);
+          }
+          if (tNode.children.length) options.push(tNode);
+        }
+        this.courseTreeOptions = options;
+        this.courseLessonMap = lessonMap;
+      } catch (e) {
+        this.$message.error('加载课程目录失败: ' + e.message);
+      }
+    },
+    /** 级联选择器选中一节课后，走与搜索结果相同的选课逻辑 */
+    onCourseCascadeChange(path) {
+      if (!path || !path.length) return;
+      const lessonVal = path[path.length - 1];
+      const ls = this.courseLessonMap[lessonVal];
+      if (ls) this.selectCourseLesson(ls);
     },
     async searchCourseLessons() {
       try {
@@ -2184,6 +2340,7 @@ const BatchReportView = {
       this.objectivesProgressText = '正在检查工作区分支...';
       this.objectivesError = '';
       this.objectivesResult = null;
+      this.lessonFolderCorrected = false;
       this.objectivesCommentDraft = '';
       this.writeHeaderResult = null;
       this.headerTargetFile = null;
@@ -2228,7 +2385,11 @@ const BatchReportView = {
           this.config.project_folder = lessonFolder;
           // 课程名仍为空时，退回从目录名推断
           this._autoFillCourseName(lessonFolder);
-          await this._autoUploadScreenshots(lessonFolder);
+        }
+        // Git 方式也必须扫描截图：无论是否推断出子目录，都用最终目录强制扫描一次。
+        // 之前仅在 lessonFolder 变化时扫描，导致目录=仓库根时截图始终不出现。
+        if (this.config.project_folder) {
+          await this._autoUploadScreenshots(this.config.project_folder, true);
         }
         // 记住当前目录是依据哪个分支推断的，分支变化后需要重新推断
         if (binding) {
@@ -2315,16 +2476,19 @@ const BatchReportView = {
     },
 
     // ===== 目录浏览器 =====
-    async openDirBrowser() {
-      this._dirBrowserMode = 'project';
+    async openDirBrowser(mode = 'project') {
+      // 手动更正 Git 目录时，从「 binding 仓库根」开始浏览更方便定位到正确课程目录；
+      // 仓库根取不到时退回当前 project_folder / localStorage。
+      const isGitCorrect = mode === 'git-folder';
+      this._dirBrowserMode = isGitCorrect ? 'git-folder' : 'project';
       this.dirBrowserPath = '';
       this.dirBrowserItems = [];
       this.dirBrowserError = null;
       this.showDirBrowser = true;
-      // 优先使用输入框当前值，其次 localStorage
-      const startPath = this.config.project_folder
-        || localStorage.getItem('lastDirBrowserPath')
-        || '';
+      const repoRoot = this.bindingInfo && this.bindingInfo.repoPath;
+      const startPath = (isGitCorrect && repoRoot)
+        ? repoRoot
+        : (this.config.project_folder || localStorage.getItem('lastDirBrowserPath') || '');
       await this.browseToDir(startPath);
     },
 
@@ -2366,6 +2530,8 @@ const BatchReportView = {
       if (!this.dirBrowserPath) return;
       if (this._dirBrowserMode === 'output') {
         this.config.output_dir = this.dirBrowserPath;
+      } else if (this._dirBrowserMode === 'git-folder') {
+        this._applyCorrectedLessonFolder(this.dirBrowserPath);
       } else {
         this.config.project_folder = this.dirBrowserPath;
         // 自动识别项目名称：取路径最后一级作为课程名
@@ -2374,6 +2540,34 @@ const BatchReportView = {
         this._autoUploadScreenshots(this.dirBrowserPath);
       }
       this.showDirBrowser = false;
+    },
+
+    /**
+     * 手动更正 Git 识别出的课程目录。
+     * 识别可能指向上一节课（对旧内容做了修改），导致截图扫描落到错误目录。
+     * 更正后：同步展示与生效目录、清空旧截图、强制按新目录重扫。
+     */
+    async _applyCorrectedLessonFolder(folderPath) {
+      if (!folderPath) return;
+      const prev = this.config.project_folder;
+      this.config.project_folder = folderPath;
+      this.lessonFolderCorrected = true;
+      // 同步展示用目录，避免 UI 仍显示旧的自动识别值
+      if (this.objectivesResult) {
+        this.objectivesResult.lesson_folder = folderPath;
+        this.objectivesResult.lesson_folder_exists = true;
+      }
+      // 目录变了才清旧截图：避免上一节课的图片残留到新课
+      if (folderPath !== prev) {
+        this.config.run_screenshots = [];
+        this.config.code_screenshots = [];
+        this.config.homework_screenshots = [];
+        this.config.screenshot_paths = [];
+        this._lastScannedFolder = null;
+      }
+      // 强制扫描新目录，确保截图按更正后的目录识别
+      await this._autoUploadScreenshots(folderPath, true);
+      this.$message.success('课程目录已更正，截图已按新目录重新识别');
     },
 
     _autoFillCourseName(folderPath) {
@@ -2577,7 +2771,8 @@ const BatchReportView = {
         return;
       }
 
-      if (this.isNoCode && !this.config.course_description) {
+      // 课程库模式内容来自所选课程，无需课程描述；仅「手动填写」模式要求描述。
+      if (this.dataSourceMode !== 'course' && this.isNoCode && !this.config.course_description) {
         this.$message.warning('纯图文模式请填写"课程描述"，AI 将基于此生成报告');
         return;
       }
@@ -2633,6 +2828,8 @@ const BatchReportView = {
           ? (this.selectedCourseLesson.default_showcase_image || null) : null,
         process_image: this.dataSourceMode === 'course' && this.selectedCourseLesson
           ? (this.selectedCourseLesson.default_process_image || null) : null,
+        // 第2步录入的五维评分：仅勾选学生，未改动的维度补默认 3 分
+        scores: this._buildScoresPayload(),
       };
 
       // 记录本次使用的模板到「最近使用」
@@ -3069,6 +3266,36 @@ const BatchReportView = {
       this.scoreMap = { ...this.scoreMap, [studentId]: scores };
     },
     // P3: 进入第 3 步后加载维度与已有评分
+    /** 只加载评分维度（生成前第2步用） */
+    async loadDimensions() {
+      try {
+        const dims = await API.dimensions.list();
+        this.dimensions = dims.items || [];
+      } catch (e) {
+        console.warn('加载评分维度失败', e);
+      }
+    },
+
+    /** 生成前学生评分变更：写入本地 scoreMap，随生成请求提交 */
+    onScoreLocalChange(studentId, scores) {
+      this.scoreMap = { ...this.scoreMap, [studentId]: scores };
+    },
+
+    /** 组装生成请求的评分：仅勾选学生，每个维度缺省 3 分 */
+    _buildScoresPayload() {
+      const out = {};
+      const ids = this.selectedGenerateIds || [];
+      for (const sid of ids) {
+        const saved = this.scoreMap[sid] || {};
+        const dimMap = {};
+        for (const d of this.dimensions) {
+          dimMap[d.id] = saved[d.id] != null ? saved[d.id] : 3;
+        }
+        if (Object.keys(dimMap).length) out[sid] = dimMap;
+      }
+      return out;
+    },
+
     async loadScores() {
       if (!this.batchId) return;
       try {

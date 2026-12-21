@@ -1,8 +1,8 @@
 """模板管理 API 路由（CRUD + 预览）。"""
 from __future__ import annotations
 
-from fastapi import APIRouter, Body, File, HTTPException, UploadFile, status
-from fastapi.responses import Response
+from fastapi import APIRouter, Body, File, HTTPException, Query, UploadFile, status
+from fastapi.responses import Response, StreamingResponse
 
 from backend.schemas.template import TemplateListItem
 from backend.services.report_renderer import get_template_config, list_templates, wrap_preview_html
@@ -137,6 +137,65 @@ async def api_upload_template(file: UploadFile = File(...)) -> TemplateListItem:
         raise HTTPException(status_code=500, detail=f"模板上传失败: {e}")
 
     return TemplateListItem(**result)
+
+
+def _zip_response(data: bytes, filename: str) -> StreamingResponse:
+    """把 zip 字节流包装成下载响应。"""
+    from urllib.parse import quote
+    return StreamingResponse(
+        iter([data]),
+        media_type="application/zip",
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename)}"},
+    )
+
+
+@router.get(
+    "/api/templates/{template_id}/export",
+    summary="导出单个模板 (ZIP)",
+)
+async def api_export_template(template_id: str) -> StreamingResponse:
+    from backend.services.template_io import TemplateIOError, export_template
+    try:
+        data = export_template(template_id)
+    except TemplateIOError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    return _zip_response(data, f"template_{template_id}.zip")
+
+
+@router.get(
+    "/api/templates/export-batch",
+    summary="批量导出模板 (ZIP，多目录)",
+)
+async def api_export_templates_batch(
+    ids: str | None = Query(None, description="逗号分隔的模板 ID；留空导出全部"),
+) -> StreamingResponse:
+    from backend.services.template_io import TemplateIOError, export_templates
+    template_ids = [x.strip() for x in ids.split(",") if x.strip()] if ids else None
+    try:
+        data = export_templates(template_ids)
+    except TemplateIOError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return _zip_response(data, "templates_batch.zip")
+
+
+@router.post(
+    "/api/templates/import-batch",
+    summary="导入模板（单个/批量 ZIP，覆盖同名）",
+)
+async def api_import_templates(file: UploadFile = File(...)) -> dict:
+    from backend.services.template_io import TemplateIOError, import_templates
+    if not file.filename or not file.filename.lower().endswith(".zip"):
+        raise HTTPException(status_code=400, detail="仅支持 .zip 文件")
+    try:
+        content = await file.read()
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(status_code=400, detail=f"读取文件失败: {e}")
+    try:
+        return import_templates(content)
+    except TemplateIOError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(status_code=500, detail=f"模板导入失败: {e}")
 
 
 @router.post(

@@ -170,6 +170,56 @@ def _compute_density(
     return {"p1": p1, "p2": p2, "p3": p3, "p4": p4}
 
 
+def _compute_page_density_from_pages(gen_pages: dict[int, list[dict[str, Any]]]) -> dict[str, str]:
+    """按模板驱动的真实页面内容量计算每页密度档位。
+
+    旧的 _compute_density 读的是 content_items / vocabulary / code_excerpt 等旧字段，
+    对 generation.items 驱动的模板基本失效（永远返回默认档）。这里改为直接统计
+    gen_pages 里每页实际渲染的内容项：
+
+      - 内容偏少 → density-loose（放大字号/行距/图片，填充留白）
+      - 内容适中 → 默认档（空字符串）
+      - 内容偏多 → density-compact / density-ultra（压缩，避免溢出 A4）
+
+    图片项按较大权重计入：一张图约等于一段 120 字的版面体量。
+    """
+    def item_score(it: dict[str, Any]) -> int:
+        t = it.get("type")
+        if t == "images":
+            return 120 * min(len(it.get("images") or []), 4)
+        if t == "cards":
+            return sum(_text_chars([c.get("kp", ""), c.get("text", "")]) for c in (it.get("value") or []) if isinstance(c, dict))
+        if t == "table":
+            return sum(_text_chars([r.get("key", ""), r.get("value", "")]) for r in (it.get("value") or []) if isinstance(r, dict))
+        if t == "tags":
+            return _text_chars(it.get("value") or [])
+        if t == "vocabulary":
+            v = it.get("value") or {}
+            return _text_chars([v.get(k, "") for k in ("word", "phonetic", "meaning", "example")]) if isinstance(v, dict) else 0
+        if t == "homework":
+            v = it.get("value") or {}
+            return _text_chars([v.get("goal", ""), v.get("hint", "")]) if isinstance(v, dict) else 0
+        # text 及其他
+        return _text_chars([it.get("value")]) + 20  # 标题占位
+
+    result: dict[str, str] = {}
+    for pno, items in gen_pages.items():
+        score = sum(item_score(it) for it in items)
+        # 阈值基于 A4 单页经验值：loose < 400 < 默认 < 900 < compact < 1300 < ultra
+        # 一张 50mm 图 + 259 字表格在 296mm 页面仍会空半页，故宽松档阈值取 400。
+        if score >= 1300:
+            cls = "density-ultra"
+        elif score >= 900:
+            cls = "density-compact"
+        elif score < 400 and pno != 1:
+            # 封面页留白是设计的一部分，不参与舒展，避免放大封面图撑出页面
+            cls = "density-loose"
+        else:
+            cls = ""
+        result[f"p{pno}"] = cls
+    return result
+
+
 def list_templates() -> list[dict[str, Any]]:
     """扫描 templates/ 和 data/custom_templates/ 目录，返回所有模板列表。"""
     templates: list[dict[str, Any]] = []
@@ -613,10 +663,16 @@ class ReportRenderer:
             generated.setdefault(alias, val)
 
         def _images_for(key: str) -> list[str]:
+            # 模板图片位与工作台截图分类对齐：
+            #   works_images   ← 学生展示图 / 课程库展示图，兜底「展示」截图(run) + 其他截图
+            #   process_images ← 学生过程图 / 课程库过程图，兜底「过程/程序」截图(code)，再退回运行截图
+            # 之前 process_images 只兜底 run_screenshots，导致用户上传的「代码截图」永远进不了模板图片位。
+            process_fallback = resolved_code_screenshots or resolved_run_screenshots
+            works_fallback = resolved_run_screenshots or effect_images
             return {
                 "effect_images": effect_images,
-                "works_images": ([resolved_works] if resolved_works else []) or effect_images,
-                "process_images": ([resolved_process] if resolved_process else []) or resolved_run_screenshots,
+                "works_images": ([resolved_works] if resolved_works else []) or works_fallback,
+                "process_images": ([resolved_process] if resolved_process else []) or process_fallback,
                 "run_images": resolved_run_screenshots or effect_images,
                 "code_images": resolved_code_screenshots,
             }.get(key, effect_images)
@@ -627,6 +683,11 @@ class ReportRenderer:
         }
         gen_pages = build_render_pages(self.template_id, generated, ctx_images)
         meta = get_template_meta(self.template_id)
+
+        # 模板驱动模板：用真实页面内容量重算密度（含 loose 舒展档）。
+        # 只有配置了 generation.items 的模板才有 gen_pages；旧模板沿用旧 _compute_density。
+        if gen_items:
+            density = _compute_page_density_from_pages(gen_pages)
 
         # 模板上下文
         ctx = {

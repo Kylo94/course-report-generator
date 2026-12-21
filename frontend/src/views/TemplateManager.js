@@ -14,6 +14,12 @@ const TemplateManagerView = {
           <el-button type="success" @click="showUploadDialog">
             <el-icon><upload-filled /></el-icon> 上传模板
           </el-button>
+          <el-button @click="exportBatchTemplates">
+            <el-icon><download /></el-icon> 批量导出
+          </el-button>
+          <el-button @click="showImportBatchDialog">
+            <el-icon><upload-filled /></el-icon> 批量导入
+          </el-button>
         </div>
       </div>
 
@@ -57,10 +63,11 @@ const TemplateManagerView = {
           </el-table-column>
           <el-table-column prop="description" label="描述" min-width="160" show-overflow-tooltip />
           <el-table-column prop="page_size" label="页面" width="70" />
-          <el-table-column label="操作" width="180" fixed="right">
+          <el-table-column label="操作" width="230" fixed="right">
             <template #default="{ row }">
               <el-button size="small" type="primary" link @click="editTemplate(row)">编辑</el-button>
               <el-button size="small" link @click="previewTemplate(row.id)">预览</el-button>
+              <el-button size="small" link @click="exportTemplate(row)">导出</el-button>
               <el-button size="small" type="danger" link @click="confirmDelete(row)">删除</el-button>
             </template>
           </el-table-column>
@@ -142,7 +149,7 @@ const TemplateManagerView = {
                 <el-input v-if="gi.source === 'fixed'" v-model="gi.fixedValue" type="textarea" :rows="2" size="small"
                   placeholder="固定显示的文本" style="margin-top:6px;" />
                 <el-input v-if="gi.type === 'images'" v-model="gi.imageKey" size="small"
-                  placeholder="图片来源键，如 effect_images / code_images" style="margin-top:6px;" />
+                  placeholder="图片来源键：works_images（作品展示）/ process_images（过程程序）" style="margin-top:6px;" />
               </div>
             </div>
             <div class="gen-add-row">
@@ -276,7 +283,7 @@ const TemplateManagerView = {
                 <el-input v-if="gi.source === 'fixed'" v-model="gi.fixedValue" type="textarea" :rows="2" size="small"
                   placeholder="固定显示的文本" style="margin-top:6px;" />
                 <el-input v-if="gi.type === 'images'" v-model="gi.imageKey" size="small"
-                  placeholder="图片来源键，如 effect_images / code_images" style="margin-top:6px;" />
+                  placeholder="图片来源键：works_images（作品展示）/ process_images（过程程序）" style="margin-top:6px;" />
               </div>
             </div>
             <div class="gen-add-row">
@@ -475,6 +482,38 @@ const TemplateManagerView = {
         </template>
       </el-dialog>
 
+      <!-- ======================== 批量导入对话框 ======================== -->
+      <el-dialog v-model="importBatchVisible" title="批量导入模板" width="460px"
+        :close-on-click-modal="false">
+        <el-alert type="info" :closable="false" style="margin-bottom:12px;"
+          title="支持单个模板 ZIP，也支持批量 ZIP（每个模板一个子目录）。导入将覆盖同名模板。" />
+        <el-upload
+          drag
+          accept=".zip"
+          :auto-upload="false"
+          :limit="1"
+          :on-change="handleImportBatchChange"
+          :on-exceed="handleUploadExceed"
+          ref="importBatchRef">
+          <el-icon :size="40" style="color:#409eff;"><upload-filled /></el-icon>
+          <div style="margin-top:8px;">将 .zip 文件拖拽到这里，或 <em>点击选择</em></div>
+        </el-upload>
+        <div v-if="importBatchResult" :style="{
+          marginTop: '12px', padding: '10px', borderRadius: '4px',
+          background: importBatchOk ? '#f0f9eb' : '#fef0f0',
+          color: importBatchOk ? '#67c23a' : '#f56c6c'
+        }">
+          {{ importBatchResult }}
+        </div>
+        <template #footer>
+          <el-button @click="importBatchVisible = false">取消</el-button>
+          <el-button type="primary" @click="submitImportBatch"
+            :loading="importingBatch" :disabled="!importBatchFile">
+            {{ importingBatch ? '导入中...' : '开始导入' }}
+          </el-button>
+        </template>
+      </el-dialog>
+
       <!-- ======================== 预览弹窗 ======================== -->
       <el-dialog v-model="previewDialogVisible" :title="previewTitle" width="90%" top="2vh"
         :close-on-click-modal="false">
@@ -551,6 +590,13 @@ const TemplateManagerView = {
       uploadFile: null,
       uploadResult: '',
       uploadSuccess: false,
+
+      // 批量导入 / 导出
+      importBatchVisible: false,
+      importingBatch: false,
+      importBatchFile: null,
+      importBatchResult: '',
+      importBatchOk: false,
 
       // 字体选项
       fontOptions: [
@@ -1012,6 +1058,69 @@ const TemplateManagerView = {
         this.$message.error('上传失败: ' + e.message);
       } finally {
         this.uploading = false;
+      }
+    },
+
+    // ---------- 导出 / 批量导入 ----------
+    async exportTemplate(row) {
+      try {
+        const blob = await API.templates.exportTemplate(row.id);
+        API.saveBlob(blob, `template_${row.id}.zip`);
+        this.$message.success('模板已导出');
+      } catch (e) {
+        this.$message.error('导出失败: ' + e.message);
+      }
+    },
+
+    async exportBatchTemplates() {
+      try {
+        // 导出全部模板（内置 + 自定义）；如需只导出自定义可传入 ids
+        const blob = await API.templates.exportBatch(null);
+        API.saveBlob(blob, 'templates_batch.zip');
+        this.$message.success('已批量导出全部模板');
+      } catch (e) {
+        this.$message.error('批量导出失败: ' + e.message);
+      }
+    },
+
+    showImportBatchDialog() {
+      this.importBatchVisible = true;
+      this.importBatchFile = null;
+      this.importBatchResult = '';
+      this.importBatchOk = false;
+    },
+
+    handleImportBatchChange(file) {
+      this.importBatchFile = file.raw;
+      this.importBatchResult = '';
+    },
+
+    async submitImportBatch() {
+      if (!this.importBatchFile) {
+        this.$message.warning('请先选择要导入的 ZIP 文件');
+        return;
+      }
+      this.importingBatch = true;
+      this.importBatchResult = '';
+      try {
+        const result = await API.templates.importBatch(this.importBatchFile);
+        const ok = (result.count || 0);
+        const fail = (result.failed || []).length;
+        const skip = (result.skipped || []).length;
+        this.importBatchOk = fail === 0;
+        this.importBatchResult = `✅ 成功导入 ${ok} 个模板`
+          + (skip ? `，跳过 ${skip} 个内置模板` : '')
+          + (fail ? `，失败 ${fail} 个：${result.failed.map(f => f.id + '(' + f.error + ')').join('、')}` : '');
+        this.$message.success(`成功导入 ${ok} 个模板`);
+        this.importBatchFile = null;
+        await this.loadTemplates();
+        setTimeout(() => { this.importBatchVisible = false; }, 1500);
+      } catch (e) {
+        this.importBatchOk = false;
+        this.importBatchResult = '❌ ' + e.message;
+        this.$message.error('导入失败: ' + e.message);
+      } finally {
+        this.importingBatch = false;
       }
     },
   },

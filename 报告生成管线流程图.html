@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>课报工坊 · 报告生成管线流程图</title>
+<style>
+  :root{
+    --bg:#f4f6fb; --card:#ffffff; --ink:#1f2937; --muted:#6b7280; --border:#e5e7eb;
+    --blue:#2563eb; --blue-soft:#eff6ff; --blue-line:#bfdbfe;
+    --green:#059669; --green-soft:#ecfdf5; --green-line:#a7f3d0;
+    --purple:#7c3aed; --purple-soft:#f5f3ff; --purple-line:#ddd6fe;
+    --orange:#d97706; --orange-soft:#fffbeb; --orange-line:#fde68a;
+    --red:#dc2626; --red-soft:#fef2f2; --red-line:#fecaca;
+    --shadow:0 6px 20px rgba(31,41,55,.07);
+  }
+  *{box-sizing:border-box;}
+  body{margin:0;background:var(--bg);color:var(--ink);
+    font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",Segoe UI,Roboto,sans-serif;
+    line-height:1.6;}
+  header{background:linear-gradient(135deg,#1e3a8a,#2563eb);color:#fff;padding:26px 32px;box-shadow:var(--shadow);}
+  header h1{margin:0;font-size:23px;font-weight:700;letter-spacing:.5px;}
+  header p{margin:6px 0 0;font-size:13px;opacity:.85;}
+  .legend{display:flex;gap:16px;flex-wrap:wrap;margin-top:14px;font-size:12px;}
+  .legend span{display:inline-flex;align-items:center;gap:6px;}
+  .dot{width:10px;height:10px;border-radius:3px;display:inline-block;}
+  .toolbar{position:sticky;top:0;z-index:10;background:rgba(255,255,255,.96);backdrop-filter:blur(8px);
+    border-bottom:1px solid var(--border);padding:12px 32px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;}
+  .tab{border:1px solid var(--border);background:#fff;color:var(--muted);padding:8px 16px;border-radius:8px;
+    cursor:pointer;font-size:13px;font-weight:600;transition:.15s;}
+  .tab:hover{border-color:var(--blue);color:var(--blue);}
+  .tab.active{background:var(--blue);border-color:var(--blue);color:#fff;box-shadow:0 4px 12px rgba(37,99,235,.3);}
+  .spacer{flex:1;}
+  .zoom{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted);}
+  .zoom button{border:1px solid var(--border);background:#fff;width:30px;height:30px;border-radius:6px;
+    cursor:pointer;font-size:16px;color:var(--ink);}
+  .zoom button:hover{border-color:var(--blue);color:var(--blue);}
+  #zoomLabel{min-width:38px;text-align:center;}
+  .wrap{padding:28px 32px 60px;overflow:auto;}
+  .panel{display:none;}
+  .panel.active{display:block;}
+  .canvas{transform-origin:top left;transition:transform .2s;}
+  .section-title{font-size:15px;font-weight:700;color:var(--ink);margin:0 0 4px;display:flex;align-items:center;gap:8px;}
+  .section-desc{font-size:12px;color:var(--muted);margin:0 0 18px;}
+  .badge{font-size:11px;font-weight:700;padding:2px 8px;border-radius:20px;}
+  .b-blue{background:var(--blue-soft);color:var(--blue);}
+  .b-green{background:var(--green-soft);color:var(--green);}
+  .b-purple{background:var(--purple-soft);color:var(--purple);}
+  .b-orange{background:var(--orange-soft);color:var(--orange);}
+
+  /* 流程节点 */
+  .lane{display:grid;gap:14px;margin-bottom:22px;}
+  .lane-3{grid-template-columns:repeat(3,1fr);}
+  .lane-2{grid-template-columns:repeat(2,1fr);}
+  .lane-head{grid-column:1/-1;font-weight:700;font-size:13px;display:flex;align-items:center;gap:8px;padding:6px 0;}
+  .node{background:var(--card);border:1px solid var(--border);border-left:4px solid var(--blue);
+    border-radius:10px;padding:13px 15px;box-shadow:var(--shadow);font-size:12.5px;position:relative;}
+  .node h4{margin:0 0 6px;font-size:13.5px;display:flex;align-items:center;gap:7px;}
+  .node p{margin:3px 0;color:var(--muted);}
+  .node code{background:#f3f4f6;padding:1px 5px;border-radius:4px;font-size:11px;color:#b91c1c;}
+  .node.blue{border-left-color:var(--blue);} .node.blue h4{color:var(--blue);}
+  .node.purple{border-left-color:var(--purple);} .node.purple h4{color:var(--purple);}
+  .node.green{border-left-color:var(--green);} .node.green h4{color:var(--green);}
+  .node.orange{border-left-color:var(--orange);} .node.orange h4{color:var(--orange);}
+  .node.red{border-left-color:var(--red);} .node.red h4{color:var(--red);}
+  .node .num{background:var(--blue);color:#fff;width:20px;height:20px;border-radius:6px;display:inline-flex;
+    align-items:center;justify-content:center;font-size:11px;font-weight:700;flex:none;}
+  .node.purple .num{background:var(--purple);} .node.green .num{background:var(--green);}
+  .node.orange .num{background:var(--orange);} .node.red .num{background:var(--red);}
+
+  .arrow{display:flex;align-items:center;justify-content:center;color:#9ca3af;font-size:20px;height:26px;}
+  .vline{width:2px;height:22px;background:var(--blue-line);margin:0 auto;position:relative;}
+  .vline::after{content:"";position:absolute;bottom:-1px;left:-4px;border-left:5px solid transparent;
+    border-right:5px solid transparent;border-top:7px solid var(--blue-line);}
+  .branch{display:flex;gap:14px;align-items:stretch;}
+  .branch-col{flex:1;}
+
+  /* 提示词卡 */
+  .prompt-card{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:16px 18px;
+    box-shadow:var(--shadow);margin-bottom:14px;}
+  .prompt-card .ph{display:flex;align-items:center;gap:10px;margin-bottom:10px;flex-wrap:wrap;}
+  .prompt-card .ph h4{margin:0;font-size:14px;}
+  .temp{font-size:11px;color:var(--orange);background:var(--orange-soft);padding:2px 8px;border-radius:20px;font-weight:700;}
+  pre{margin:8px 0 0;background:#1e293b;color:#e2e8f0;border-radius:8px;padding:14px 16px;font-size:11.5px;
+    line-height:1.55;overflow:auto;white-space:pre-wrap;word-break:break-word;
+    font-family:"SF Mono",Consolas,"Liberation Mono",Menlo,monospace;}
+  pre .k{color:#7dd3fc;} pre .v{color:#fde68a;} pre .c{color:#94a3b8;}
+  .pill{display:inline-block;font-size:11px;padding:1px 7px;border-radius:5px;background:var(--blue-soft);color:var(--blue);margin:1px 3px 1px 0;}
+
+  table{width:100%;border-collapse:collapse;background:#fff;border-radius:10px;overflow:hidden;box-shadow:var(--shadow);font-size:12.5px;}
+  th{background:#f8fafc;text-align:left;padding:11px 14px;font-size:12px;color:var(--muted);border-bottom:1px solid var(--border);}
+  td{padding:11px 14px;border-bottom:1px solid #f1f5f9;vertical-align:top;}
+  tr:last-child td{border-bottom:none;}
+  .note{background:var(--orange-soft);border:1px solid var(--orange-line);border-radius:8px;padding:12px 16px;
+    font-size:12.5px;color:#92400e;margin:16px 0;}
+  footer{text-align:center;color:var(--muted);font-size:11px;padding:20px;border-top:1px solid var(--border);}
+</style>
+</head>
+<body>
+<header>
+  <h1>课报工坊 · 报告生成管线流程图</h1>
+  <p>从前端四步工作台 → 后端 AI 批量生成 → 模板分页渲染导出的完整链路（含提示词骨架）</p>
+  <div class="legend">
+    <span><i class="dot" style="background:#2563eb"></i>前端工作台</span>
+    <span><i class="dot" style="background:#7c3aed"></i>AI 生成</span>
+    <span><i class="dot" style="background:#059669"></i>渲染 / 导出</span>
+    <span><i class="dot" style="background:#d97706"></i>提示词 / 数据</span>
+    <span><i class="dot" style="background:#dc2626"></i>校验 / 守卫</span>
+  </div>
+</header>
+
+<div class="toolbar">
+  <button class="tab active" data-p="overview">① 全流程总览</button>
+  <button class="tab" data-p="ai">② AI 生成管线</button>
+  <button class="tab" data-p="workflow">③ 工作台与渲染</button>
+  <button class="tab" data-p="prompts">④ 提示词速查</button>
+  <div class="spacer"></div>
+  <div class="zoom">
+    <button id="zoomOut">−</button><span id="zoomLabel">100%</span><button id="zoomIn">+</button>
+    <button id="zoomReset" style="width:auto;padding:0 10px;font-size:12px;">复位</button>
+  </div>
+</div>
+
+<div class="wrap">
+<div class="canvas" id="canvas">
+
+  <!-- ================= 面板 1：总览 ================= -->
+  <section class="panel active" id="overview">
+    <h2 class="section-title">三层架构总览 <span class="badge b-blue">端到端</span></h2>
+    <p class="section-desc">整套系统分三层：前端四步工作台准备数据，后端 AI 一次读码建立会话记忆后逐项生成，最后按模板分页渲染导出。点击上方标签查看各层细节。</p>
+    <div class="lane lane-3">
+      <div class="lane-head" style="color:var(--blue)">🖥️ 第一层 · 前端工作台（BatchReport.js）</div>
+      <div class="node blue"><h4><span class="num">1</span>选来源 · 定内容</h4>
+        <p>手动目录 / Git 分析 / 手动填写 / 课程库四选一</p>
+        <p>扫描 <code>截图/</code>，按文件名归入 展示/过程/作业/其他</p></div>
+      <div class="node blue"><h4><span class="num">2</span>选模板 · 五维评分</h4>
+        <p>选课程模板（决定生成结构与版式）</p>
+        <p>逐学生勾选 + 五维滑块评分</p></div>
+      <div class="node blue"><h4><span class="num">3-4</span>核对 · 导出</h4>
+        <p>核对图片位与生成内容</p>
+        <p>确认目录/人员/格式（PDF·Word·长图）</p></div>
+    </div>
+    <div class="arrow">↓ 提交 BatchGenerateRequest（含截图、评分、模板 ID）</div>
+    <div class="lane lane-3">
+      <div class="lane-head" style="color:var(--purple)">🧠 第二层 · 后端 AI 批量生成</div>
+      <div class="node purple"><h4><span class="num">0</span>读代码建记忆</h4>
+        <p><code>step_read_code</code> 一次读完源码并记住函数/行号</p>
+        <p>本地提取真实 API 清单注入后续每步，防编造</p></div>
+      <div class="node purple"><h4><span class="num">A/B</span>两条生成路线</h4>
+        <p>模板驱动：按 <code>generation.items</code> 逐项生成</p>
+        <p>传统管线：知识点→概述→作业/单词</p></div>
+      <div class="node purple"><h4><span class="num">4</span>学生评价（含评分）</h4>
+        <p>五维评分转温和 prompt，不写分数</p>
+        <p>字数守卫 180–200 字，重试 ≤2 次</p></div>
+    </div>
+    <div class="arrow">↓ 生成内容写入 generated_fields / score_records，评价写入每份报告</div>
+    <div class="lane lane-3">
+      <div class="lane-head" style="color:var(--green)">📄 第三层 · 模板渲染与导出</div>
+      <div class="node green"><h4><span class="num">1</span>图片位映射</h4>
+        <p><code>works_images</code> ← 展示图 / 展示截图</p>
+        <p><code>process_images</code> ← 过程图 / 过程·程序截图</p></div>
+      <div class="node green"><h4><span class="num">2</span>分页组装</h4>
+        <p><code>build_render_pages</code> 按页码分组内容项</p>
+        <p>注入 CSS / logo / 背景 / 生成字段 → HTML</p></div>
+      <div class="node green"><h4><span class="num">3</span>导出成品</h4>
+        <p>HTML → PDF / Word / 长图</p>
+        <p>按导出勾选逐人生成、汇总下载</p></div>
+    </div>
+    <div class="note">💡 关键设计：<b>一次读码、全程记忆</b>。Step 0 是 LLM 唯一一次接触原始代码，之后所有步骤都基于会话记忆提问，不再重复传源码，既省钱又避免摘要丢失导致的编造。本次新增的 <b>AI 身份设定</b>在会话首轮注入（依据模板 <code>ai_identity</code> 或课程类型自动推断）。</div>
+  </section>
+
+  <!-- ================= 面板 2：AI 管线 ================= -->
+  <section class="panel" id="ai">
+    <h2 class="section-title">AI 生成管线 · 两条路线 <span class="badge b-purple">核心</span></h2>
+    <p class="section-desc">Step 0 读码建立会话记忆后，分两条并行路线产出内容；评价始终走固定逻辑，只由模板决定渲染位置。</p>
+
+    <div class="node purple" style="border-left-width:5px;">
+      <h4><span class="num">S0</span>Step 0 · 读代码建立会话记忆 <span class="temp">temp 0.2</span></h4>
+      <p>一次性把源码 + 入口注释 + 课程主题喂给 AI，要求输出 <code>main_objectives</code> / <code>key_functions</code>（含起止行号）/ <code>python_techniques</code>。强调入口注释提到的文件是核心，禁止编造。</p>
+      <p>程序同步用正则提取真实函数/API 清单 <code>_extract_code_refs</code>，注入后续每一步，形成"只能引用这些"的硬约束。</p>
+    </div>
+    <div class="arrow">↓ 会话记忆就绪，分两条路线</div>
+
+    <div class="branch">
+      <div class="branch-col">
+        <h3 style="font-size:13px;color:var(--purple);margin:0 0 10px;">路线 A · 模板驱动（当前主流）</h3>
+        <div class="node purple"><h4>generate_custom_item <span class="temp">temp 0.4</span></h4>
+          <p>按模板 <code>generation.items</code> 逐项生成，每项拼专属 prompt + 课程上下文。</p>
+          <p>以 Python 模板为例，11 项：</p>
+          <p><span class="pill">学习任务</span><span class="pill">知识点</span><span class="pill">作品展示(图)</span><span class="pill">代码详解</span><span class="pill">程序逻辑</span><span class="pill">程序展示(图)</span><span class="pill">能力成长</span><span class="pill">核心词汇</span><span class="pill">课后拓展</span><span class="pill">学生评价</span></p></div>
+        <div class="node orange"><h4>课程库知识体系注入</h4>
+          <p>每条 prompt 尾部拼接该课程方向的阶段、主题、高频技术点，要求"须与本节实际一致，不得凭空堆砌"。</p></div>
+      </div>
+      <div class="branch-col">
+        <h3 style="font-size:13px;color:var(--blue);margin:0 0 10px;">路线 B · 传统管线（无模板回退）</h3>
+        <div class="node blue"><h4>知识点 <span class="temp">temp 0.3</span></h4>
+          <p>恰好 5 个，「技术点+训练能力」每条 ≤15 字，只引用真实 API，失败兜底 5 条。</p></div>
+        <div class="node blue"><h4>内容概述 <span class="temp">temp 0.5</span></h4>
+          <p>每知识点 40–60 字（做了什么+核心逻辑+锻炼思维），末尾 40–100 字"能力提升"。</p>
+          <p>进阶阶段禁用"打基础/入门"话术。</p></div>
+        <div class="node blue"><h4>作业 + 单词 <span class="temp">temp 0.5</span></h4>
+          <p>1 题：goal 30–50 字，hint 10–25 字只给方向不泄答案；1 张英文词卡（音标/释义/例句）。</p></div>
+      </div>
+    </div>
+
+    <div class="arrow">↓ 评价始终独立生成，由模板 evaluation 项决定渲染位置</div>
+    <div class="branch">
+      <div class="branch-col">
+        <div class="node red"><h4><span class="num">4</span>学生评价 <span class="temp">temp 0.9</span> + 字数守卫</h4>
+          <p>输入：学生信息 / 课堂观察 / 教师笔记 / 课程阶段 / <b>五维评分</b>。</p>
+          <p>结构：学了什么(引用具体函数)→怎么学→课堂练习→总结；用"他/她"，不评价作业。</p>
+          <p>评分只作温和参考：高分具体肯定，低分"还可以再练练"，禁"差/薄弱/不足"，<b>不写分数</b>。</p>
+          <p>生成后计数，180–200 字，不达标强指令重试 ≤2 次，兜底截断保最佳候选。</p></div>
+      </div>
+      <div class="branch-col">
+        <div class="node purple"><h4>阶段评价 · P5 <span class="temp">temp 0.6</span></h4>
+          <p>"写阶段性学习回顾，不逐课复述，总结整体表现/进步/亮点/需加强处"，150–250 字，第二人称对家长。</p></div>
+        <div class="node purple"><h4>代码片段提取 <span class="temp">temp 0.2</span></h4>
+          <p>每知识点一段 ≤15 行，填原文与精确行号，只引用真实函数。</p></div>
+        <div class="node orange"><h4>无代码模式平行提示词</h4>
+          <p>纯图文/课程库走 <code>*_no_code</code> 系列：去掉代码引用，改引课程描述。</p></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= 面板 3：工作台与渲染 ================= -->
+  <section class="panel" id="workflow">
+    <h2 class="section-title">前端四步工作台与渲染导出 <span class="badge b-green">链路</span></h2>
+    <p class="section-desc">四步工作台逐步收敛数据，第 4 步提交后由后端渲染管线接手产出成品。</p>
+    <div class="lane lane-2">
+      <div class="lane-head" style="color:var(--blue)">🖥️ 前端四步（BatchReport.js）</div>
+      <div class="node blue"><h4><span class="num">1</span>来源与内容</h4>
+        <p>四选一：手动目录 / Git 分析 / 手动填写 / 课程库</p>
+        <p>自动扫描 <code>截图/</code> 子目录，按文件名归类到 4 个图片分类</p>
+        <p>课程库提供知识点 + 两张默认图</p></div>
+      <div class="node blue"><h4><span class="num">2</span>模板与五维评分</h4>
+        <p>选定课程模板（决定生成哪些内容与版式）</p>
+        <p>逐学生勾选 + 五维滑块评分，评分写入生成请求</p></div>
+      <div class="node blue"><h4><span class="num">3</span>核对内容</h4>
+        <p>默认图 + 上传截图 + 模板生成内容逐项核对</p>
+        <p>图片位：作品展示（首页）/ 过程·程序（正文）</p></div>
+      <div class="node blue"><h4><span class="num">4</span>确认导出</h4>
+        <p>确认导出目录 / 人员 / 类型（PDF·Word·长图）</p>
+        <p>提交 <code>BatchGenerateRequest</code> 并轮询进度</p></div>
+    </div>
+    <div class="arrow">↓ 提交后进入后端生成 → 落库 → 渲染</div>
+    <div class="lane lane-3">
+      <div class="lane-head" style="color:var(--green)">📄 后端渲染与导出</div>
+      <div class="node green"><h4><span class="num">1</span>图片位映射</h4>
+        <p><code>works_images</code>：学生展示图 → 展示截图 → 兜底</p>
+        <p><code>process_images</code>：学生过程图 → 过程·程序截图 → 运行截图</p>
+        <p>内置模板另用 effect/code/homework 图片变量</p></div>
+      <div class="node green"><h4><span class="num">2</span>分页组装</h4>
+        <p><code>build_render_pages</code> 按 <code>generation.items</code> 的 page 分组</p>
+        <p>注入副标题/页标题/CSS/logo/背景 → 生成 HTML</p></div>
+      <div class="node green"><h4><span class="num">3</span>成品导出</h4>
+        <p>HTML → PDF（浏览器内核）/ Word / 长图</p>
+        <p>按导出勾选逐人生成、打包下载</p></div>
+    </div>
+    <div class="note">💡 <b>本次修复</b>：Git 方式现在无条件扫描截图（此前仅在推断出子目录时扫描）；图片栏改为"展示 / 过程·程序 / 作业 / 其他"四类并默认聚焦展示；渲染层 <code>process_images</code> 兜底改用"过程·程序截图"，此前上传的代码截图进不了模板图片位。</div>
+  </section>
+
+  <!-- ================= 面板 4：提示词速查 ================= -->
+  <section class="panel" id="prompts">
+    <h2 class="section-title">提示词骨架速查 <span class="badge b-orange">按调用顺序</span></h2>
+    <p class="section-desc">下面都是当前代码实际发送给大模型的指令骨架（已省略次要细节），按一次生成的调用顺序排列。</p>
+
+    <div class="prompt-card">
+      <div class="ph"><h4>0 · 身份设定（本次新增）</h4><span class="temp">会话首轮</span><span class="badge b-purple">注入</span></div>
+      <p style="font-size:12.5px;color:var(--muted);margin:0;">依据模板 <code>ai_identity</code>（如"少儿 Python 编程老师"）自动注入；未配置时按模板课程类型推断。只注入一次，全程记忆生效。</p>
+<pre><span class="k">【身份设定】你是</span><span class="v">{identity}</span><span class="k">。接下来所有回答都以此身份、用中文进行。</span>
+例：少儿 Python 编程老师 / 少儿单片机创客课程老师 / 少儿无人机科技课程老师</pre>
+    </div>
+
+    <div class="prompt-card">
+      <div class="ph"><h4>1 · Step 0 读代码</h4><span class="temp">temp 0.2</span></div>
+<pre><span class="k">你是少儿</span><span class="v">{语言}</span><span class="k">编程教学助手。请仔细阅读以下项目代码并</span><span class="v">记住所有代码和逻辑</span><span class="k">。</span>
+【入口文件顶部注释】【课程主题】【项目类型】【项目所有代码（截断 1 万字）】
+
+输出 JSON：
+  main_objectives  课程目标
+  key_functions    函数名 / 作用 / 技术点 / 起止行号 / 关联目标
+  python_techniques 技术点
+强调：入口注释里的文件是核心；<span class="v">禁止编造</span>。
+<span class="c"># 程序另提取真实函数/API 清单，注入后续每步"只能引用这些"</span></pre>
+    </div>
+
+    <div class="prompt-card">
+      <div class="ph"><h4>2 · 路线 A 模板项 generate_custom_item</h4><span class="temp">temp 0.4</span></div>
+<pre><span class="k">你是少儿编程/科技课程教学助手。请根据对话中已阅读的课程代码与内容，生成「</span><span class="v">{label}</span><span class="k">」这一项。</span>
+【该项生成要求（来自报告模板配置）】{该项 prompt}
+【课程上下文】课程主题 / 描述 / 入口注释 / 代码引用清单
+【输出格式】只输出 JSON（或纯文本），不要解释、不要代码块。</pre>
+      <p style="font-size:12px;color:var(--muted);margin:8px 0 0;">Python 模板各项专属要求示例：</p>
+      <p style="font-size:12px;margin:4px 0;">
+        <span class="pill">学习任务 · 60字</span><span class="pill">知识点 · 5条≤15字</span>
+        <span class="pill">代码详解 · 每条40-60字引用真实函数</span><span class="pill">逻辑 · {步骤名:说明}</span>
+        <span class="pill">能力成长 · 5条标签</span><span class="pill">词汇 · 1词含音标/释义/例句</span>
+        <span class="pill">作业 · {goal, hint}</span>
+      </p>
+    </div>
+
+    <div class="prompt-card">
+      <div class="ph"><h4>3 · 学生评价（含五维评分 + 字数守卫）</h4><span class="temp">temp 0.9</span></div>
+<pre><span class="k">根据你阅读的代码和知识点，为该学生写学习评价。</span>
+【学生信息】姓名 / 年龄 / 入学基础 / 性格 / 知识点 / 课堂观察 / 教师笔记
+【课程阶段判断】<span class="v">优先级高于入学档案</span>
+【五维评分】<span class="k">仅作温和参考，</span><span class="v">不要写出分数</span><span class="k">；高分具体肯定，低分用"还可以再练练/下一步会更熟练"</span>
+【字数——最重要】<span class="v">180–200 个中文字符</span>
+结构：学了什么(引用 1 个具体函数) → 怎么学 → 课堂练习 → 总结
+用「他/她」，禁空话，不以"家长您好"开头，<span class="v">不评价作业</span>。
+禁词："差 / 薄弱 / 不足"。
+<span class="c"># 生成后程序计数；不达标带强指令重试 ≤2 次；兜底截断并保留最佳候选</span></pre>
+    </div>
+
+    <div class="prompt-card">
+      <div class="ph"><h4>4 · 阶段评价 · P5</h4><span class="temp">temp 0.6</span></div>
+<pre><span class="k">你是一位少儿编程老师，写阶段性学习回顾。</span>
+输入：近 N 节课 + 知识点 + 五维趋势
+要求：<span class="v">不要逐课复述</span>，总结整体表现、进步点、亮点、还需加强的地方。
+输出 150–250 字，第二人称对家长。</pre>
+    </div>
+
+    <div class="prompt-card">
+      <div class="ph"><h4>5 · 非英文方向处理</h4><span class="badge b-orange">规则</span></div>
+      <p style="font-size:12.5px;color:var(--muted);margin:0;">只有 <b>Python / C++</b> 保留 vocabulary 词汇卡；单片机、无人机、3D 打印、Scratch、积木等非英文方向自动过滤词汇项。学生评价不进模板提示词体系，始终走"五维评分 + 课堂内容"固定逻辑，仅渲染位置由模板的 <code>source: evaluation</code> 决定。</p>
+    </div>
+  </section>
+
+</div>
+</div>
+<footer>课报工坊 · 报告生成管线流程图 · 依据 backend/services/{ai_conversation, ai_orchestrator, template_generation, report_renderer}.py 与 frontend/src/views/BatchReport.js 实际代码整理</footer>
+
+<script>
+  // 标签切换
+  document.querySelectorAll('.tab').forEach(function(t){
+    t.addEventListener('click', function(){
+      document.querySelectorAll('.tab').forEach(function(x){x.classList.remove('active');});
+      document.querySelectorAll('.panel').forEach(function(x){x.classList.remove('active');});
+      t.classList.add('active');
+      document.getElementById(t.dataset.p).classList.add('active');
+      applyZoom();
+    });
+  });
+  // 缩放
+  var scale = 1;
+  var canvas = document.getElementById('canvas');
+  var label = document.getElementById('zoomLabel');
+  function applyZoom(){ canvas.style.transform = 'scale(' + scale + ')'; label.textContent = Math.round(scale*100) + '%'; }
+  document.getElementById('zoomIn').onclick = function(){ scale = Math.min(1.6, +(scale+0.1).toFixed(2)); applyZoom(); };
+  document.getElementById('zoomOut').onclick = function(){ scale = Math.max(0.6, +(scale-0.1).toFixed(2)); applyZoom(); };
+  document.getElementById('zoomReset').onclick = function(){ scale = 1; applyZoom(); };
+  // Ctrl+滚轮缩放
+  document.querySelector('.wrap').addEventListener('wheel', function(e){
+    if(e.ctrlKey){ e.preventDefault(); scale = Math.max(0.6, Math.min(1.6, +(scale + (e.deltaY<0?0.05:-0.05)).toFixed(2))); applyZoom(); }
+  }, {passive:false});
+</script>
+</body>
+</html>

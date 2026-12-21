@@ -1,11 +1,19 @@
 """项目扫描 API 集成测试。"""
 from __future__ import annotations
 
+import subprocess
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 pytestmark = pytest.mark.asyncio
+
+
+def _git(repo: Path, *args: str) -> None:
+    subprocess.run(
+        ["git", "-C", str(repo), *args], check=True, capture_output=True, text=True
+    )
 
 
 class TestScanProject:
@@ -187,3 +195,101 @@ int main() {
         assert entry["language"] == "cpp"
         assert entry["has_main_function"] is True
         assert "main" in entry["function_names"]
+
+
+class TestScanScreenshots:
+    """截图扫描：真实工作目录优先，兼容 git 快照回退。"""
+
+    async def test_empty_folder(self, api_client) -> None:
+        resp = await api_client.post(
+            "/api/projects/scan-screenshots", json={"folder": ""}
+        )
+        assert resp.status_code == 200
+        assert resp.json() == {
+            "run_screenshots": [], "code_screenshots": [],
+            "homework_screenshots": [], "other_screenshots": [],
+        }
+
+    async def test_scan_real_folder_classifies(
+        self, api_client, tmp_dir: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """非 git 场景：按文件名正确分类。"""
+        monkeypatch.setattr(
+            "backend.api.projects.get_settings",
+            lambda: SimpleNamespace(
+                report=SimpleNamespace(screenshot_dir=str(tmp_dir / "shots"))
+            ),
+        )
+        lesson = tmp_dir / "05 数值交换"
+        shot = lesson / "截图"
+        shot.mkdir(parents=True)
+        (shot / "run.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+        (shot / "代码.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+        (shot / "作业.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+        (shot / "misc.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+
+        resp = await api_client.post(
+            "/api/projects/scan-screenshots", json={"folder": str(lesson)}
+        )
+        assert resp.status_code == 200
+        data = resp.json()
+        assert len(data["run_screenshots"]) == 1
+        assert len(data["code_screenshots"]) == 1
+        assert len(data["homework_screenshots"]) == 1
+        assert len(data["other_screenshots"]) == 1
+
+    async def test_git_bound_class_reads_real_workdir_when_pngs_gitignored(
+        self, api_client, tmp_dir: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """回归：班级绑定 git、截图被 .gitignore 忽略（如 C++ 仓库），
+        即使传 class_id + 真实课程目录，也必须从工作目录扫描到截图。
+        旧实现把目录解析为 git 快照（只含已提交文件），导致始终扫描不到。"""
+        from backend.services import git_binding
+
+        monkeypatch.setattr(
+            "backend.api.projects.get_settings",
+            lambda: SimpleNamespace(
+                report=SimpleNamespace(screenshot_dir=str(tmp_dir / "shots"))
+            ),
+        )
+        monkeypatch.setattr(git_binding, "get_data_root", lambda: tmp_dir / "data")
+
+        repo = tmp_dir / "CPlus"
+        repo.mkdir()
+        _git(repo, "init", "-q")
+        _git(repo, "branch", "-M", "master")
+        _git(repo, "config", "user.email", "test@example.com")
+        _git(repo, "config", "user.name", "Tester")
+        # C++ 仓库：只提交源码，所有图片被忽略
+        (repo / ".gitignore").write_text("*\n!*/\n!*.cpp\n", encoding="utf-8")
+        lesson = repo / "05 数值交换"
+        lesson.mkdir()
+        (lesson / "main.cpp").write_text("int main(){return 0;}\n", encoding="utf-8")
+        shot = lesson / "截图"
+        shot.mkdir()
+        (shot / "run.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+        (shot / "code.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+        _git(repo, "add", ".")
+        _git(repo, "commit", "-qm", "lesson05")
+        _git(repo, "checkout", "-qb", "周六8点")
+
+        # 确认快照里确实没有截图（复现前提）
+        snap = git_binding.snapshot_folder(repo, "周六8点", lesson)
+        assert not (Path(snap.folder) / "截图").exists()
+
+        klass_resp = await api_client.post(
+            "/api/classes",
+            json={"name": "周六8点", "repo_path": str(repo), "branch": "周六8点"},
+        )
+        assert klass_resp.status_code == 201
+        class_id = klass_resp.json()["id"]
+
+        # 关键断言：带 class_id + 真实目录，仍能扫描到工作目录里的截图
+        resp = await api_client.post(
+            "/api/projects/scan-screenshots",
+            json={"folder": str(lesson), "class_id": class_id},
+        )
+        assert resp.status_code == 200
+        data = resp.json()
+        assert len(data["run_screenshots"]) == 1, data
+        assert len(data["code_screenshots"]) == 1, data

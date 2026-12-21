@@ -822,11 +822,12 @@ async def batch_generate_reports(
     """
     from datetime import date
 
-    from backend.models import Class as ClassModel, Student as StudentModel
+    from backend.models import Class as ClassModel, Dimension as DimensionModel, Student as StudentModel
     from backend.schemas.project import ProjectMetaSchema
     from backend.schemas.student import StudentRead
     from backend.services.ai_orchestrator import AIOrchestrator
     from backend.services.git_binding import GitBindingError, resolve_class_folder
+    from backend.services.scores import upsert_scores
 
     report_progress("validate", "正在校验班级与学生…", 3)
     check_cancelled()
@@ -846,6 +847,17 @@ async def batch_generate_reports(
     # 过滤未到课学生（不生成报告）
     excluded = set(body.excluded_student_ids or [])
     students = [s for s in all_students if s.id not in excluded]
+
+    # 五维评分：把 {student_id: {dim_id: score}} 映射为 {student_id: {维度名: score}}
+    # 供课评生成做委婉鼓励导向；生成成功后回写 score_records。
+    scores_by_student: dict[int, dict[str, float]] = {}
+    if body.scores:
+        dim_rows = (await session.execute(select(DimensionModel))).scalars().all()
+        dim_names = {d.id: d.name for d in dim_rows}
+        for sid, dim_map in body.scores.items():
+            named = {dim_names[int(did)]: float(v) for did, v in dim_map.items() if int(did) in dim_names}
+            if named:
+                scores_by_student[int(sid)] = named
     if not students:
         raise HTTPException(status_code=400, detail="没有可生成报告的学生（全部被排除）")
     if excluded:
@@ -1081,6 +1093,7 @@ async def batch_generate_reports(
                 observations=body.observations,
                 course_description=body.course_description,
                 course_stage=course_stage,
+                scores_by_student=scores_by_student,
                 progress_cb=_eval_progress,
                 cancel_cb=_is_cancelled,
             )
@@ -1178,6 +1191,12 @@ async def batch_generate_reports(
         batch = await batch_svc.create_batch_report(session, batch_data)
         batch_id = batch.id
         log.info("批量报告创建成功: id=%s class=%s", batch_id, klass.name)
+        # 第2步录入的五维评分回写到 score_records（用原始 dim_id→score 形式）
+        if body.scores:
+            try:
+                await upsert_scores(session, batch_id, body.scores)
+            except Exception as e:
+                log.warning("五维评分回写失败（不影响报告生成）: %s", e)
     except Exception as e:
         log.exception("创建批量报告失败: %s", e)
 

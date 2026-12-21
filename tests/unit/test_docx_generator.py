@@ -394,3 +394,98 @@ class TestTemplateBackgrounds:
         """素白极简模板没有背景图，不应被误加整页背景。"""
         doc = _open_docx(generate(full_record, template_config=get_template_config("minimal")))
         assert "wp:anchor" not in doc.sections[0].header._element.xml
+
+
+class TestGeneratedFieldsFallback:
+    """回归：模板驱动生成的报告，Word 导出必须读到 generated_fields。
+
+    历史 bug：_collect_data 只读旧字段(content_items/vocabulary/...)，
+    新模板把内容存进 generated_fields，导致「HTML 预览有内容、Word 导出空白」。
+    """
+
+    def _doc_text(self, doc: Document) -> str:
+        paras = [p.text for p in doc.paragraphs]
+        cells = [c.text for t in doc.tables for r in t.rows for c in r.cells]
+        return "\n".join(paras + cells)
+
+    def test_generated_fields_fill_legacy_fields_when_empty(self):
+        """旧字段全空、generated_fields 有值：Word 应能渲染出全部内容。"""
+        record = FakeRecord(
+            course_date="2026-12-19",
+            course_topic="条件运算符与成绩判断",
+            project_folder="",
+            knowledge_points=None,
+            ability_improvement=None,
+            content_items=None,
+            vocabulary=None,
+            homework=None,
+            screenshot_paths=None,
+            evaluation=None,
+            generated_fields=json.dumps({
+                "learn_task": "本节课学习用 cin 读取成绩判断等级。",
+                "knowledge_points": ["cin输入", "逻辑与判断"],
+                "syntax": [
+                    {"kp": "cin输入", "text": "使用 cin 读取多个成绩"},
+                ],
+                "logic": [{"key": "steps", "value": "['程序开始', '读取成绩', '输出结果']"}],
+                "growth": ["掌握逻辑与判断", "理解分支控制"],
+                "evaluation": "该生课堂表现稳健，能独立完成判断。",
+                "homework": {"goal": "判断闰年", "hint": "用条件运算符"},
+            }, ensure_ascii=False),
+        )
+        doc = _open_docx(generate(record, template_config=get_template_config("cpp")))
+        text = self._doc_text(doc)
+        assert "本节课学习用 cin" in text
+        assert "使用 cin 读取多个成绩" in text
+        assert "程序开始" in text and "步骤1" in text
+        assert "['程序开始'" not in text
+        assert "掌握逻辑与判断" in text
+        assert "该生课堂表现稳健" in text
+        assert "判断闰年" in text
+        assert "本课内容暂未生成" not in text
+
+    def test_legacy_fields_take_priority_over_generated(self):
+        """旧字段有值时优先，generated_fields 只做兜底，不覆盖老数据。"""
+        record = FakeRecord(
+            course_date="2025-06-15",
+            course_topic="老数据报告",
+            project_folder="",
+            knowledge_points=json.dumps(["旧知识点"], ensure_ascii=False),
+            ability_improvement="旧能力提升",
+            content_items=json.dumps([{"kp": "旧卡", "text": "旧内容"}], ensure_ascii=False),
+            vocabulary=None,
+            homework=None,
+            screenshot_paths=None,
+            evaluation="旧评价",
+            generated_fields=json.dumps({
+                "knowledge_points": ["新知识点"],
+                "syntax": [{"kp": "新卡", "text": "新内容"}],
+            }, ensure_ascii=False),
+        )
+        doc = _open_docx(generate(record, template_config=get_template_config("cpp")))
+        text = self._doc_text(doc)
+        assert "旧知识点" in text
+        assert "旧能力提升" in text
+        assert "旧内容" in text
+        assert "旧评价" in text
+        assert "新知识点" not in text
+        assert "新内容" not in text
+
+    def test_no_generated_fields_unchanged(self):
+        """没有 generated_fields 的记录（旧单报告路径）行为不变。"""
+        record = FakeRecord(
+            course_date="2025-06-15",
+            course_topic="Python 入门",
+            project_folder="",
+            knowledge_points=json.dumps(["变量"], ensure_ascii=False),
+            ability_improvement="提升逻辑",
+            content_items=json.dumps([{"kp": "变量", "text": "定义变量"}], ensure_ascii=False),
+            vocabulary=None,
+            homework=None,
+            screenshot_paths=None,
+            evaluation="评价内容",
+        )
+        doc = _open_docx(generate(record, template_config=get_template_config("python")))
+        text = self._doc_text(doc)
+        assert "变量" in text and "定义变量" in text
+        assert "评价内容" in text

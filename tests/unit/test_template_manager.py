@@ -485,7 +485,7 @@ class TestPythonCustomTemplate:
     def test_is_custom_and_listed(self) -> None:
         match = [t for t in list_templates() if t["id"] == CUSTOM_TEMPLATE]
         assert len(match) == 1
-        assert match[0]["name"] == "python 模板"
+        assert match[0]["name"] == "Python 编程"
         assert match[0]["is_builtin"] is False
         assert match[0]["page_size"] == "A4"
 

@@ -189,47 +189,27 @@ async def scan_project(
     )
 
 
-@router.post(
-    "/scan-screenshots",
-    response_model=dict,
-    summary="扫描项目 截图/ 文件夹中的截图并自动上传",
-)
-async def scan_save_screenshots(
-    body: dict = Body(default={"folder": ""}),
-    session: AsyncSession = Depends(get_session),
-) -> dict:
-    """扫描项目文件夹下的 截图/ 目录，查找图片文件，
-    自动将其复制到截图目录，返回 URL 路径列表供前端直接使用。
+def _empty_screenshots() -> dict:
+    return {
+        "run_screenshots": [],
+        "code_screenshots": [],
+        "homework_screenshots": [],
+        "other_screenshots": [],
+    }
+
+
+def _scan_screenshot_dir(target: Path, screenshot_store: Path) -> dict:
+    """扫描 target/截图 下的图片，复制到 screenshot_store 并按文件名分类。
 
     按文件名分类：
     - run.* / 运行* / 效果* / 项目* → run_screenshots（运行效果/项目截图）
     - code*.png / 代码*.png         → code_screenshots
     - homework*.png / 作业*.png     → homework_screenshots
     - 其他                         → other_screenshots
-
-    返回: {
-      "run_screenshots": [...],
-      "code_screenshots": [...],
-      "homework_screenshots": [...],
-      "other_screenshots": [...],
-    }
     """
-    folder = (body.get("folder") or "").strip()
-    if not folder:
-        return {"run_screenshots": [], "code_screenshots": [], "homework_screenshots": [], "other_screenshots": []}
-
-    resolved = await _resolve_folder(folder, body.get("class_id"), session)
-    target = Path(resolved.folder).expanduser().resolve()
-    if not target.exists() or not target.is_dir():
-        return {"run_screenshots": [], "code_screenshots": [], "homework_screenshots": [], "other_screenshots": []}
-
     save_dir = target / "截图"
-    if not save_dir.exists() or not save_dir.is_dir():
-        return {"run_screenshots": [], "code_screenshots": [], "homework_screenshots": [], "other_screenshots": []}
-
-    settings = get_settings()
-    screenshot_store = Path(settings.report.screenshot_dir)
-    screenshot_store.mkdir(parents=True, exist_ok=True)
+    if not save_dir.is_dir():
+        return _empty_screenshots()
 
     run_imgs: list[dict] = []
     code_imgs: list[dict] = []
@@ -265,16 +245,86 @@ async def scan_save_screenshots(
         else:
             other_imgs.append(info)
 
-    log.info(
-        "截图/ 扫描: folder=%s run=%d code=%d homework=%d other=%d",
-        folder, len(run_imgs), len(code_imgs), len(homework_imgs), len(other_imgs),
-    )
     return {
         "run_screenshots": run_imgs,
         "code_screenshots": code_imgs,
         "homework_screenshots": homework_imgs,
         "other_screenshots": other_imgs,
     }
+
+
+def _has_screenshots(result: dict) -> bool:
+    return any(
+        result[key]
+        for key in ("run_screenshots", "code_screenshots", "homework_screenshots", "other_screenshots")
+    )
+
+
+@router.post(
+    "/scan-screenshots",
+    response_model=dict,
+    summary="扫描项目 截图/ 文件夹中的截图并自动上传",
+)
+async def scan_save_screenshots(
+    body: dict = Body(default={"folder": ""}),
+    session: AsyncSession = Depends(get_session),
+) -> dict:
+    """扫描项目文件夹下的 截图/ 目录，查找图片文件，
+    自动将其复制到截图目录，返回 URL 路径列表供前端直接使用。
+
+    扫描顺序（重要）：
+    1. 真实工作目录 —— 截图是本地产物，常被 .gitignore 忽略或尚未提交，
+       因此必须从用户实际看到（或手动更正）的目录读取，不能用 git 快照。
+    2. git 分支快照 —— 仅作为兼容回退：部分仓库会把截图提交进 git，
+       而工作区当前可能检出在另一个分支，此时真实目录没有、快照里有。
+
+    返回: {
+      "run_screenshots": [...],
+      "code_screenshots": [...],
+      "homework_screenshots": [...],
+      "other_screenshots": [...],
+    }
+    """
+    folder = (body.get("folder") or "").strip()
+    if not folder:
+        return _empty_screenshots()
+
+    settings = get_settings()
+    screenshot_store = Path(settings.report.screenshot_dir)
+    screenshot_store.mkdir(parents=True, exist_ok=True)
+
+    # 1) 首选真实工作目录：Git 快照只含已提交文件，忽略/未提交的截图不在其中。
+    real_target = Path(folder).expanduser().resolve()
+    if real_target.is_dir():
+        found = _scan_screenshot_dir(real_target, screenshot_store)
+        if _has_screenshots(found):
+            log.info(
+                "截图/ 扫描(工作目录): folder=%s run=%d code=%d homework=%d other=%d",
+                real_target, len(found["run_screenshots"]), len(found["code_screenshots"]),
+                len(found["homework_screenshots"]), len(found["other_screenshots"]),
+            )
+            return found
+
+    # 2) 兼容回退：工作目录没截图且班级绑定了 git 时，再尝试分支快照。
+    class_id = body.get("class_id")
+    if class_id:
+        try:
+            resolved = await _resolve_folder(folder, class_id, session)
+        except HTTPException:
+            resolved = None
+        if resolved is not None:
+            snap = Path(resolved.folder).expanduser().resolve()
+            if snap != real_target and snap.is_dir():
+                found = _scan_screenshot_dir(snap, screenshot_store)
+                if _has_screenshots(found):
+                    log.info(
+                        "截图/ 扫描(git快照): folder=%s run=%d code=%d homework=%d other=%d",
+                        snap, len(found["run_screenshots"]), len(found["code_screenshots"]),
+                        len(found["homework_screenshots"]), len(found["other_screenshots"]),
+                    )
+                    return found
+
+    return _empty_screenshots()
 
 
 def _commit_schema(commit) -> CommitInfoSchema:

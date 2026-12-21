@@ -190,3 +190,25 @@
   line-height: 1.5;
 }
 .page.density-ultra .vocab-row { margin-bottom: 1mm; }
+
+/* ===== 舒展档：内容偏少时放大字号/行距/间距与图片，填充 A4（report_renderer 计算） ===== */
+.page.density-loose .sec-title {
+  font-size: 14pt; margin: 7mm 0 4.5mm; padding: 3mm 5mm;
+}
+.page.density-loose .mission-text,
+.page.density-loose .block-text {
+  font-size: 11.5pt; line-height: 1.95;
+}
+.page.density-loose .block { padding: 5mm 0; }
+.page.density-loose .block-title { font-size: 12pt; margin-bottom: 2.5mm; }
+.page.density-loose .kp-item { font-size: 11pt; padding: 3.5mm 5.5mm; }
+.page.density-loose .kp-grid { gap: 4mm; margin: 4.5mm 0; }
+.page.density-loose .spec { font-size: 11pt; }
+.page.density-loose .spec td { padding: 3.5mm 4mm; line-height: 1.8; }
+.page.density-loose .tips { font-size: 10.5pt; padding: 4mm 5mm; line-height: 1.8; }
+.page.density-loose .mission { padding: 6mm 6mm; margin: 4mm 0 5mm; }
+.page.density-loose .eval { font-size: 11.5pt; line-height: 2.0; padding: 6mm 6mm; }
+.page.density-loose .vocab-card { padding: 6mm 6mm; }
+.page.density-loose .vocab-row { font-size: 11.5pt; margin-bottom: 3mm; }
+/* 图片区：覆盖模板内联的 --grid-h:50mm，放大以填充下半页 */
+.page.density-loose .img-grid { --grid-h: 105mm !important; }

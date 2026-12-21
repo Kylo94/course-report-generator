@@ -42,6 +42,38 @@ def _stage_section(stage: CourseStage | None) -> str:
     )
 
 
+def _score_section(scores: dict[str, float] | None) -> str:
+    """把学生五维评分转成评价 prompt 段落。
+
+    scores: {维度名: 分数(0-5)}。分数只作温和参考，评语须委婉鼓励，
+    低分维度用成长视角表达，禁止直接报分数或贴负面标签。
+    """
+    if not scores:
+        return ""
+    lines = []
+    for name, val in scores.items():
+        try:
+            v = float(val)
+        except (TypeError, ValueError):
+            continue
+        if v >= 4.5:
+            tag = "表现突出"
+        elif v >= 3.5:
+            tag = "掌握较好"
+        elif v >= 2.5:
+            tag = "稳步进步中"
+        else:
+            tag = "有较大提升空间"
+        lines.append(f"- {name}：{tag}（满分5分，得分{v:g}）")
+    if not lines:
+        return ""
+    return (
+        "\n【本学生五维课堂表现评分（教师录入，仅作温和参考，不要直接写出分数）】\n"
+        + "\n".join(lines)
+        + "\n"
+    )
+
+
 def _strip_think_blocks(text: str) -> str:
     """去掉推理模型输出的 <think>...</think> 块，返回剩余文本。"""
     return re.sub(r"<think>.*?</think>", "", text, flags=re.DOTALL).strip()
@@ -180,11 +212,14 @@ class AIConversation:
     "记忆" = self.messages（list[BaseMessage]），每次 _call 追加一对 Human/AI。
     """
 
-    def __init__(self, provider: LLMProvider, language: str = "python"):
+    def __init__(self, provider: LLMProvider, language: str = "python", identity: str = ""):
         self.provider = provider
         self.messages: list = []
         self.outputs: dict[str, Any] = {}
         self._code_refs: str = ""
+        # 身份描述（供提示词开头使用）。为空则沿用各方法内的默认措辞。
+        self.identity = str(identity or "").strip()
+        self._identity_injected = False
         language_key = (language or "python").lower()
         self.language_label = {
             "cpp": "C++", "c++": "C++", "c": "C", "python": "Python",
@@ -288,14 +323,64 @@ class AIConversation:
 
     # ------------ 底层调用 ------------
 
+    def _with_identity(self, prompt: str) -> str:
+        """在会话首轮前置身份设定，之后的轮次依赖对话记忆不再重复注入。"""
+        if self.identity and not self._identity_injected and not self.messages:
+            self._identity_injected = True
+            return (
+                f"【身份设定】你是{self.identity}。接下来所有回答都以此身份、用中文进行。\n\n"
+                + prompt
+            )
+        return prompt
+
     async def _call(self, prompt: str, temperature: float = 0.3) -> str:
         """追加一轮对话并调用 LLM。"""
         llm = self.provider.get_chat_model(temperature=temperature)
-        self.messages.append(HumanMessage(content=prompt))
+        self.messages.append(HumanMessage(content=self._with_identity(prompt)))
         response = await llm.ainvoke(self.messages)
         content = response.content if hasattr(response, "content") else str(response)
         self.messages.append(AIMessage(content=content))
         return content
+
+    async def _call_evaluation_guarded(self, prompt: str) -> str:
+        """生成课评并做字数保证：180-200 中文字符（含标点）。
+
+        首次不达标时用强指令重试最多 2 次；仍不达标则接受最后一次并做兜底截断，
+        保证交付文本一定 <= 200 字（过短不强行补字，避免编造内容）。
+        """
+        EVAL_MIN, EVAL_MAX = 180, 200
+        result = _strip_think_blocks(await self._call(prompt, TEMPS["evaluation"])).strip()
+        # 追踪最佳候选：重试若返回空/异常/更短，保留首次结果，避免把内容弄丢
+        best = result
+        for attempt in range(2):
+            n = len(result)
+            if EVAL_MIN <= n <= EVAL_MAX:
+                break
+            hint = (
+                f"字数不足：你写的评价只有 {n} 个中文字符，请扩展到 {EVAL_MIN}-{EVAL_MAX} 个中文字符，"
+                "补充课堂表现与学习过程的具体描述，保持委婉鼓励，只输出评价文本本身。"
+                if n < EVAL_MIN else
+                f"字数超限：你写的评价有 {n} 个中文字符，请删减到 {EVAL_MAX} 个中文字符以内，"
+                "保留最重要的内容，只输出评价文本本身。"
+            )
+            candidate = _strip_think_blocks(
+                await self._call(hint, TEMPS["evaluation"])
+            ).strip()
+            # 忽略明显无效的候选（空、JSON 残片、纯标点）
+            if candidate and candidate not in ("{}", "[]") and len(candidate) > len(best):
+                best = candidate
+            result = candidate
+        result = _strip_think_blocks(best).strip()
+        # 兜底：过长截断到 200（在句号/分号处优先断句）
+        if len(result) > EVAL_MAX:
+            cut = result[:EVAL_MAX]
+            for sep in ("。", "；", "！", "，"):
+                pos = cut.rfind(sep)
+                if pos >= EVAL_MIN - 20:
+                    cut = cut[:pos + 1]
+                    break
+            result = cut
+        return result
 
     def _output(self, key: str, value: Any) -> None:
         """缓存本轮输出。"""
@@ -709,11 +794,13 @@ class AIConversation:
         entry_comment: str,
         course_content_context: str = "",
         course_stage: CourseStage | None = None,
+        scores_section: str = "",
     ) -> str:
         """基于记忆生成个性化学生评价。
 
         course_content_context: 用户编写的课程内容/笔记/目标，AI 应在评价中参考。
         评价不涉及课后作业：作业课后才完成，生成评价时无法知道完成情况。
+        scores_section: 五维评分段落（_score_section 生成），用于委婉鼓励导向。
         """
         kp_str = "、".join(knowledge_points)
         pronoun = "他" if student_gender == "男" else "她"
@@ -734,7 +821,7 @@ class AIConversation:
 知识点：{kp_str}
 课堂表现：{teacher_observation}
 入口注释：{entry_comment}{user_content_section}
-{_stage_section(course_stage)}
+{_stage_section(course_stage)}{scores_section}
 【代码中实际存在的函数/API/方法清单（只能引用以下名称，禁止编造）】
 {self._code_refs}
 
@@ -753,12 +840,12 @@ class AIConversation:
 - 语气亲切自然、内容具体
 - 避免"上课认真""积极举手""表现良好"等空话
 - 不要以"家长您好"开头
+- 【委婉鼓励——重要】若提供了五维评分：表现突出的维度要具体肯定；"有较大提升空间"的维度必须用成长视角委婉表达（如"这一块还可以再练练""下一步会更熟练"），**严禁**直接写分数、严禁使用"差""不足""薄弱""较差"等负面标签，保护孩子与家长感受
 - **只输出评价文本本身**，不要 JSON，不要用 {{}} 包裹，不要加 evaluation 字段
 """
 
-        result_text = await self._call(prompt, TEMPS["evaluation"])
-        # 推理模型会输出 <think>...</think> 块，需要剥掉再返回
-        result = _strip_think_blocks(result_text).strip()
+        # 字数保证：180-200 中文字符，不达标自动重试（委婉鼓励不变）
+        result = await self._call_evaluation_guarded(prompt)
         self._output("evaluation", result)
         return result
 
@@ -1094,8 +1181,11 @@ class AIConversation:
         course_description: str,
         course_content_context: str = "",
         course_stage: CourseStage | None = None,
+        scores_section: str = "",
     ) -> str:
-        """纯图文模式：基于课程描述生成个性化学生评价。不涉及课后作业。"""
+        """纯图文模式：基于课程描述生成个性化学生评价。不涉及课后作业。
+        scores_section: 五维评分段落（_score_section 生成），用于委婉鼓励导向。
+        """
         kp_str = "、".join(knowledge_points)
         pronoun = "他" if student_gender == "男" else "她"
 
@@ -1116,7 +1206,7 @@ class AIConversation:
 性格：{student_characteristics}
 知识点：{kp_str}
 课堂表现：{teacher_observation}{user_content_section}
-{_stage_section(course_stage)}
+{_stage_section(course_stage)}{scores_section}
 【字数——这是最重要的约束】
 全文必须控制在 **180-200 个中文字符**（含标点）。先写好草稿，然后逐字计数，
 如果超过 200 就删减到 200 以内。超过 200 会被系统退回。
@@ -1132,11 +1222,12 @@ class AIConversation:
 - 语气亲切自然、内容具体
 - 避免"上课认真""积极举手""表现良好"等空话
 - 不要以"家长您好"开头
+- 【委婉鼓励——重要】若提供了五维评分：表现突出的维度要具体肯定；"有较大提升空间"的维度必须用成长视角委婉表达（如"这一块还可以再练练""下一步会更熟练"），**严禁**直接写分数、严禁使用"差""不足""薄弱""较差"等负面标签，保护孩子与家长感受
 - **只输出评价文本本身**，不要 JSON，不要用 {{}} 包裹，不要加 evaluation 字段
 """
 
-        result_text = await self._call(prompt, TEMPS["evaluation"])
-        result = _strip_think_blocks(result_text).strip()
+        # 字数保证：180-200 中文字符，不达标自动重试（委婉鼓励不变）
+        result = await self._call_evaluation_guarded(prompt)
         self._output("evaluation", result)
         return result
 
@@ -1147,6 +1238,8 @@ class AIConversation:
         self.messages = other.messages.copy()
         self.outputs = other.outputs.copy()
         self._code_refs = other._code_refs
+        self.identity = other.identity
+        self._identity_injected = other._identity_injected
 
     @classmethod
     def from_shared(cls, provider: LLMProvider, shared: AIConversation) -> AIConversation:

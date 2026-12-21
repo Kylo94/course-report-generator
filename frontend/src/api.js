@@ -49,6 +49,29 @@ const API = {
     return resp.json();
   },
 
+  // 文件下载（返回 Blob，配合 saveBlob 使用）
+  async download(url) {
+    const resp = await fetch(this.baseURL + url);
+    if (!resp.ok) {
+      let detail = `下载失败: HTTP ${resp.status}`;
+      try { const json = await resp.json(); detail = json.detail || detail; } catch (e) { /* ignore */ }
+      throw new Error(detail);
+    }
+    return resp.blob();
+  },
+
+  // 触发浏览器保存 Blob 为文件
+  saveBlob(blob, filename) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  },
+
   // =====================
   // 报告 API
   // =====================
@@ -244,6 +267,9 @@ const API = {
     importRefined(subject, lessons, clearSubject) { return API.post('/api/course-lessons/import-refined', { subject, lessons, clear_subject: !!clearSubject }); },
     aiParse(data) { return API.post('/api/course-lessons/ai-parse', data); },
     uploadImage(lessonId, kind, file) { return API.upload(`/api/course-lessons/${lessonId}/default-image?kind=${kind}`, file); },
+    exportCourse(courseType) { return API.download(`/api/course-library/export?course_type=${encodeURIComponent(courseType)}`); },
+    exportAll() { return API.download('/api/course-library/export-all'); },
+    importZip(file) { return API.upload('/api/course-library/import', file); },
   },
 
   // =====================
@@ -441,6 +467,12 @@ const API = {
       });
     },
     uploadTemplate(file) { return API.upload('/api/templates/upload', file); },
+    exportTemplate(id) { return API.download(`/api/templates/${encodeURIComponent(id)}/export`); },
+    exportBatch(ids) {
+      const q = ids && ids.length ? `?ids=${encodeURIComponent(ids.join(','))}` : '';
+      return API.download(`/api/templates/export-batch${q}`);
+    },
+    importBatch(file) { return API.upload('/api/templates/import-batch', file); },
   },
 
 };

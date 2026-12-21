@@ -27,6 +27,17 @@ const CourseLibraryView = {
         <span><b>{{ typeNames.length }}</b> 课程方向</span>
         <span><b>{{ totalStages }}</b> 课程体系</span>
         <span><b>{{ tree.total_lessons || 0 }}</b> 节课</span>
+        <span class="cl-io-actions">
+          <button class="cl-io-btn" :disabled="!activeType" @click="exportCurrentCourse" title="导出当前课程方向">
+            <el-icon><Download /></el-icon> 导出当前课程
+          </button>
+          <button class="cl-io-btn" @click="exportAllCourses">
+            <el-icon><Download /></el-icon> 批量导出
+          </button>
+          <button class="cl-io-btn" @click="showCourseImportDialog">
+            <el-icon><UploadFilled /></el-icon> 导入课程
+          </button>
+        </span>
       </div>
 
       <!-- 课程方向标签栏 -->
@@ -252,6 +263,37 @@ const CourseLibraryView = {
           </div>
         </template>
       </el-drawer>
+
+      <!-- 课程库导入对话框 -->
+      <el-dialog v-model="importVisible" title="导入课程库" width="480px"
+        :close-on-click-modal="false">
+        <el-alert type="info" :closable="false" style="margin-bottom:12px;"
+          title="支持单个课程 ZIP 或批量 ZIP（manifest.json + images/）。导入将覆盖同名课程方向。" />
+        <el-upload
+          drag
+          accept=".zip"
+          :auto-upload="false"
+          :limit="1"
+          :on-change="handleCourseImportChange"
+          ref="courseImportRef">
+          <el-icon :size="40" style="color:#409eff;"><upload-filled /></el-icon>
+          <div style="margin-top:8px;">将 .zip 文件拖拽到这里，或 <em>点击选择</em></div>
+        </el-upload>
+        <div v-if="importResult" :style="{
+          marginTop: '12px', padding: '10px', borderRadius: '4px',
+          background: importOk ? '#f0f9eb' : '#fef0f0',
+          color: importOk ? '#67c23a' : '#f56c6c'
+        }">
+          {{ importResult }}
+        </div>
+        <template #footer>
+          <el-button @click="importVisible = false">取消</el-button>
+          <el-button type="primary" @click="submitCourseImport"
+            :loading="importing" :disabled="!importFile">
+            {{ importing ? '导入中...' : '开始导入' }}
+          </el-button>
+        </template>
+      </el-dialog>
     </div>
   `,
 
@@ -277,6 +319,12 @@ const CourseLibraryView = {
       // 收藏
       showFavorites: false,
       favorites: this.loadFavorites(),
+      // 导入导出
+      importVisible: false,
+      importing: false,
+      importFile: null,
+      importResult: '',
+      importOk: false,
     };
   },
 
@@ -333,6 +381,68 @@ const CourseLibraryView = {
   },
 
   methods: {
+    // ---------- 导入 / 导出 ----------
+    async exportCurrentCourse() {
+      if (!this.activeType) {
+        this.$message.warning('请先进入某个课程方向，再导出该课程');
+        return;
+      }
+      try {
+        const blob = await API.courses.exportCourse(this.activeType);
+        API.saveBlob(blob, `course_${this.activeType}.zip`);
+        this.$message.success(`已导出课程「${this.activeType}」`);
+      } catch (e) {
+        this.$message.error('导出失败: ' + e.message);
+      }
+    },
+
+    async exportAllCourses() {
+      try {
+        const blob = await API.courses.exportAll();
+        API.saveBlob(blob, 'courses_all.zip');
+        this.$message.success('已批量导出全部课程');
+      } catch (e) {
+        this.$message.error('批量导出失败: ' + e.message);
+      }
+    },
+
+    showCourseImportDialog() {
+      this.importVisible = true;
+      this.importFile = null;
+      this.importResult = '';
+      this.importOk = false;
+    },
+
+    handleCourseImportChange(file) {
+      this.importFile = file.raw;
+      this.importResult = '';
+    },
+
+    async submitCourseImport() {
+      if (!this.importFile) {
+        this.$message.warning('请先选择要导入的 ZIP 文件');
+        return;
+      }
+      this.importing = true;
+      this.importResult = '';
+      try {
+        const result = await API.courses.importZip(this.importFile);
+        const items = (result.imported || []).map(x => `${x.name}(${x.lessons}节)`).join('、');
+        this.importOk = true;
+        this.importResult = `✅ 成功导入 ${result.count || 0} 个课程方向：${items}`;
+        this.$message.success(`成功导入 ${result.count || 0} 个课程方向`);
+        this.importFile = null;
+        await this.loadTree();
+        setTimeout(() => { this.importVisible = false; }, 1500);
+      } catch (e) {
+        this.importOk = false;
+        this.importResult = '❌ ' + e.message;
+        this.$message.error('导入失败: ' + e.message);
+      } finally {
+        this.importing = false;
+      }
+    },
+
     // ---------- 数据 ----------
     async loadTree() {
       this.loading = true;

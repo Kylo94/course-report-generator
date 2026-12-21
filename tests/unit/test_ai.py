@@ -218,7 +218,22 @@ class TestAIConversation:
             entry_comment="",
         )
         assert isinstance(result, str)
+
+    async def test_evaluation_length_guard_retries_to_target(self) -> None:
+        # 直接测字数保证：短文本→重试得到达标文本（180-200）
+        long_eval = "小明同学本节课围绕条件判断展开学习，" + "课堂练习完成得很扎实，" * 14 + "继续保持这样的探究劲头。"
+        assert 180 <= len(long_eval) <= 200  # 测试夹具本身须达标
+        conv = AIConversation(MockProvider(["很短。", long_eval]))
+        result = await conv._call_evaluation_guarded("写评价")
+        assert 180 <= len(result) <= 200
         assert "小明" in result
+
+    async def test_evaluation_length_guard_truncates_oversized(self) -> None:
+        # 连续返回超长文本（3 次均不达标），验证兜底截断到 <=200
+        oversized = "很棒，" * 200
+        conv = AIConversation(MockProvider([oversized, oversized, oversized]))
+        result = await conv._call_evaluation_guarded("写评价")
+        assert len(result) <= 200
 
 
 # =========================

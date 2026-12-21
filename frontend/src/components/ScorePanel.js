@@ -1,7 +1,9 @@
 /**
- * 五维评分组件（P3）
- * - 每个学生块一个实例，5 个滑块 0–5 step 0.5，默认 3
- * - 失焦/变更时保存（防抖），刷新后从后端读回
+ * 五维评分组件
+ * - 每个学生一张卡片一个实例，5 个滑块 0–5 step 0.5（可拖拽），默认 3
+ * - 两种模式：
+ *   1) 生成前（无 batchId）：本地暂存，变更 emit('change', studentId, scores)，随生成请求提交
+ *   2) 生成后（有 batchId）：防抖保存到后端，emit('saved', ...)
  * - props: batchId, studentId, dimensions, scores（该生分数 dict）
  */
 const ScorePanel = {
@@ -11,10 +13,10 @@ const ScorePanel = {
     dimensions: { type: Array, default: () => [] },
     scores: { type: Object, default: () => ({}) },
   },
-  emits: ['saved'],
+  emits: ['saved', 'change'],
   template: `
-    <div v-if="dimensions.length && batchId" class="score-panel" style="margin:8px 0;padding:8px 10px;background:#f8fafc;border-radius:6px;">
-      <div style="font-size:12px;color:#606266;margin-bottom:6px;">⭐ 五维评分（0–5，默认 3）</div>
+    <div v-if="dimensions.length" class="score-panel" style="margin:8px 0;padding:8px 10px;background:#f8fafc;border-radius:6px;">
+      <div style="font-size:12px;color:#606266;margin-bottom:6px;">⭐ 五维评分（0–5，默认 3）<span v-if="!batchId" style="color:#909399;"> · 拖动作废，随生成提交</span></div>
       <div style="display:flex;flex-wrap:wrap;gap:8px 18px;">
         <div v-for="d in dimensions" :key="d.id" style="display:flex;align-items:center;gap:8px;min-width:200px;">
           <span style="font-size:12px;color:#606266;white-space:nowrap;width:80px;">{{ d.name }}</span>
@@ -46,9 +48,18 @@ const ScorePanel = {
       this.local = next;
     },
     onChange() {
-      // 防抖 600ms 后保存
+      // 生成前（无 batchId）：本地暂存并立即上报给父组件，随生成请求提交
+      if (!this.batchId) {
+        this.$emit('change', this.studentId, { ...this.local });
+        return;
+      }
+      // 生成后：防抖 600ms 保存到后端
       clearTimeout(this.timer);
       this.timer = setTimeout(() => this.save(), 600);
+    },
+    /** 供父组件在生成前读取当前分数（生成时组装 payload） */
+    currentScores() {
+      return { ...this.local };
     },
     async save() {
       if (!this.batchId) return;

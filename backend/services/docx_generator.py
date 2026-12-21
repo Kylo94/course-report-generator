@@ -21,6 +21,7 @@
 """
 from __future__ import annotations
 
+import ast
 import json
 import math
 from io import BytesIO
@@ -109,13 +110,121 @@ def _resolve_images(urls: Any) -> list[str]:
     return resolved
 
 
-def _collect_data(record) -> dict[str, Any]:
-    """从 CourseRecord / BatchRecord 伪对象中读取生成 Word 所需的全部数据。"""
-    kp = _load_json(getattr(record, "knowledge_points", None), []) or []
-    content_items = _load_json(getattr(record, "content_items", None), []) or []
-    vocabulary = _load_json(getattr(record, "vocabulary", None), {}) or {}
-    homework = _load_json(getattr(record, "homework", None), {}) or {}
+def _map_generated_fields(
+    generated: Any, template_config: dict | None
+) -> dict[str, Any]:
+    """把模板驱动的 generated_fields 映射成 Word 版式所需的旧字段。
+
+    背景：新模板按 generation.items 把内容存进 generated_fields（键名随模板而异，
+    如 cpp 的 syntax/logic、drone 的 principles/safety），而 Word 版式沿用固定的
+    旧字段（content_items / knowledge_points / ability_improvement / ...）。
+    HTML 预览走 generated_fields，Word 导出若只读旧字段就会出现「预览有内容、
+    导出空白」。这里按 generation.items 的 type 归类，输出旧字段的兜底值。
+
+    返回只含「旧字段为空时可补」的键；调用方用 `旧值 or 映射值` 合并，
+    保证老数据（真旧字段有值）不受影响。
+    """
+    fields = _load_json(generated, {}) or {}
+    if not isinstance(fields, dict) or not fields:
+        return {}
+    items = ((template_config or {}).get("generation") or {}).get("items") or []
+    if not items:
+        return {}
+
+    out: dict[str, Any] = {}
+    cards: list[dict] = []
+    growth_parts: list[str] = []
+    task_cards: list[dict] = []
+    # 各模板的「本节课任务」文本键，HTML 预览放在封面，Word 没有独立板块，
+    # 并进内容详解开头，避免导出时整段丢失。
+    task_keys = {
+        "learn_task", "flight_task", "build_task",
+        "design_task", "create_task", "theme", "making_task",
+    }
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        typ = str(item.get("type") or "")
+        key = str(item.get("key") or "")
+        val = fields.get(key)
+        if val is None or val == "" or val == [] or val == {}:
+            continue
+        if typ == "cards" and isinstance(val, list):
+            # 内容详解卡：[{kp, text}, ...]；一个模板可能有多个 cards 项，全部并入
+            for card in val:
+                if isinstance(card, dict):
+                    cards.append({
+                        "kp": str(card.get("kp") or card.get("key") or "").strip(),
+                        "text": str(card.get("text") or card.get("value") or "").strip(),
+                    })
+        elif typ == "tags" and isinstance(val, list):
+            # growth / review 等成长类 tags 拼成「能力提升」文本
+            if key not in ("knowledge_points",):
+                cleaned = [str(x).strip() for x in val if str(x).strip()]
+                if cleaned:
+                    growth_parts.append("、".join(cleaned))
+        elif typ == "text" and key in ("evaluation",):
+            out["evaluation"] = str(val)
+        elif typ == "text" and key in task_keys:
+            task_cards.append({"kp": "本节课任务", "text": str(val).strip()})
+        elif typ == "text" and key in ("safety", "review", "safety_tip"):
+            growth_parts.append(str(val).strip())
+        elif typ == "vocabulary" and isinstance(val, dict):
+            out["vocabulary"] = val
+        elif typ == "homework" and isinstance(val, dict):
+            out["homework"] = val
+        elif typ == "table" and isinstance(val, list):
+            # 步骤表（logic/sensor/params）转成内容详解卡，避免 Word 里整块丢失
+            for row in val:
+                if isinstance(row, dict):
+                    k = str(row.get("key") or "").strip()
+                    v = row.get("value")
+                    # 兼容历史草稿里 value 仍是字符串化列表的情况（可能是
+                    # Python 单引号字面量，用 literal_eval 而非 json.loads）
+                    row_key = {"steps": "步骤", "process": "流程", "flow": "流程"}.get(k.lower(), k)
+                    if isinstance(v, str) and v.strip().startswith("["):
+                        try:
+                            parsed = ast.literal_eval(v)
+                            if isinstance(parsed, list):
+                                for i, step in enumerate(parsed, 1):
+                                    cards.append({
+                                        "kp": f"{row_key or '步骤'}{i}",
+                                        "text": str(step).strip(),
+                                    })
+                                continue
+                        except (ValueError, SyntaxError, TypeError):
+                            pass
+                    cards.append({"kp": row_key or "步骤", "text": str(v or "").strip()})
+
+    # knowledge_points 可能同时存在旧字段与 generated_fields，这里只提供兜底值
+    kp = fields.get("knowledge_points")
+    if isinstance(kp, list) and kp:
+        out["knowledge_points"] = [str(x) for x in kp]
+    if cards:
+        out["content_items"] = task_cards + cards
+    elif task_cards:
+        out["content_items"] = task_cards
+    if growth_parts:
+        out["ability_improvement"] = "；".join(p for p in growth_parts if p)
+    return out
+
+
+def _collect_data(record, template_config: dict | None = None) -> dict[str, Any]:
+    """从 CourseRecord / BatchRecord 伪对象中读取生成 Word 所需的全部数据。
+
+    模板驱动生成的报告内容存在 generated_fields，先按模板配方映射成旧字段兜底，
+    再与记录上的旧字段合并（旧值优先），保证「预览与导出同源」且不破坏老数据。
+    """
+    mapped = _map_generated_fields(
+        getattr(record, "generated_fields", None), template_config
+    )
+    kp = _load_json(getattr(record, "knowledge_points", None), []) or [] or mapped.get("knowledge_points", [])
+    content_items = _load_json(getattr(record, "content_items", None), []) or [] or mapped.get("content_items", [])
+    vocabulary = _load_json(getattr(record, "vocabulary", None), {}) or {} or mapped.get("vocabulary", {})
+    homework = _load_json(getattr(record, "homework", None), {}) or {} or mapped.get("homework", {})
     screenshots = _load_json(getattr(record, "screenshot_paths", None), []) or []
+    evaluation = getattr(record, "evaluation", "") or mapped.get("evaluation", "")
+    ability_improvement = getattr(record, "ability_improvement", "") or mapped.get("ability_improvement", "")
 
     project_meta = _load_json(getattr(record, "project_meta", None), {}) or {}
     extra = project_meta.get("_extra_screenshots", {}) if isinstance(project_meta, dict) else {}
@@ -143,8 +252,8 @@ def _collect_data(record) -> dict[str, Any]:
     return {
         "course_topic": getattr(record, "course_topic", "") or "",
         "course_date": getattr(record, "course_date", "") or "",
-        "ability_improvement": getattr(record, "ability_improvement", "") or "",
-        "evaluation": getattr(record, "evaluation", "") or "",
+        "ability_improvement": ability_improvement,
+        "evaluation": evaluation,
         "knowledge_points": kp if isinstance(kp, list) else [],
         "content_items": content_items if isinstance(content_items, list) else [],
         "vocabulary": vocabulary if isinstance(vocabulary, dict) else {},
@@ -1937,7 +2046,7 @@ def _build_document(
     from docx import Document
 
     merged = merge_layout_with_theme(template_config, layout_config)
-    data = _collect_data(record)
+    data = _collect_data(record, template_config)
 
     doc = Document()
     _setup_page(doc, merged)

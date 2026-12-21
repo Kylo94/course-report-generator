@@ -5,6 +5,7 @@ import uuid
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile, status
+from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.db import get_session
@@ -358,3 +359,57 @@ async def delete_lesson(
     except CourseNotFoundError as e:
         raise _err(e)
     return Response(status_code=204)
+
+
+# ==================== 课程库导入 / 导出 ====================
+def _zip_download(data: bytes, filename: str) -> StreamingResponse:
+    from urllib.parse import quote
+    return StreamingResponse(
+        iter([data]),
+        media_type="application/zip",
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename)}"},
+    )
+
+
+@router.get("/api/course-library/export", summary="导出单个课程方向 (ZIP，含图片)")
+async def export_course(
+    course_type: str = Query(..., description="课程方向名称，如 单片机 / python"),
+    session: AsyncSession = Depends(get_session),
+) -> StreamingResponse:
+    from backend.services.course_io import CourseIOError, export_course as _export
+    try:
+        data = await _export(session, course_type)
+    except CourseIOError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    return _zip_download(data, f"course_{course_type}.zip")
+
+
+@router.get("/api/course-library/export-all", summary="批量导出全部课程 (ZIP，含图片)")
+async def export_all_courses(
+    session: AsyncSession = Depends(get_session),
+) -> StreamingResponse:
+    from backend.services.course_io import CourseIOError, export_all_courses as _export
+    try:
+        data = await _export(session)
+    except CourseIOError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    return _zip_download(data, "courses_all.zip")
+
+
+@router.post("/api/course-library/import", summary="导入课程库（单个/批量 ZIP，覆盖同名）")
+async def import_courses(
+    file: UploadFile = File(...), session: AsyncSession = Depends(get_session)
+) -> dict:
+    from backend.services.course_io import CourseIOError, import_courses as _import
+    if not file.filename or not file.filename.lower().endswith(".zip"):
+        raise HTTPException(status_code=400, detail="仅支持 .zip 文件")
+    try:
+        content = await file.read()
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(status_code=400, detail=f"读取文件失败: {e}")
+    try:
+        return await _import(session, content)
+    except CourseIOError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(status_code=500, detail=f"课程导入失败: {e}")
