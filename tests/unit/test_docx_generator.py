@@ -444,8 +444,8 @@ class TestGeneratedFieldsFallback:
         assert "判断闰年" in text
         assert "本课内容暂未生成" not in text
 
-    def test_legacy_fields_take_priority_over_generated(self):
-        """旧字段有值时优先，generated_fields 只做兜底，不覆盖老数据。"""
+    def test_generated_fields_take_priority_in_template_driven_layout(self):
+        """模板驱动模板下 Word 与 HTML 同源：generated_fields 优先，旧字段兜底。"""
         record = FakeRecord(
             course_date="2025-06-15",
             course_topic="老数据报告",
@@ -464,12 +464,11 @@ class TestGeneratedFieldsFallback:
         )
         doc = _open_docx(generate(record, template_config=get_template_config("cpp")))
         text = self._doc_text(doc)
-        assert "旧知识点" in text
-        assert "旧能力提升" in text
-        assert "旧内容" in text
-        assert "旧评价" in text
-        assert "新知识点" not in text
-        assert "新内容" not in text
+        assert "新知识点" in text
+        assert "新内容" in text
+        assert "旧评价" in text  # evaluation 未出现在 generated_fields 时由旧字段兜底
+        assert "旧知识点" not in text
+        assert "旧内容" not in text
 
     def test_no_generated_fields_unchanged(self):
         """没有 generated_fields 的记录（旧单报告路径）行为不变。"""
@@ -489,3 +488,95 @@ class TestGeneratedFieldsFallback:
         text = self._doc_text(doc)
         assert "变量" in text and "定义变量" in text
         assert "评价内容" in text
+
+
+class TestTemplateDrivenWordLayout:
+    """模板驱动报告：Word 必须与 HTML/PDF 共用页结构并包含作品图/过程图。"""
+
+    def test_word_follows_template_pages_and_student_images(self, tmp_path):
+        import re
+        from PIL import Image
+
+        works = tmp_path / "works.png"
+        process = tmp_path / "process.png"
+        Image.new("RGB", (120, 80), "red").save(works)
+        Image.new("RGB", (120, 80), "blue").save(process)
+
+        fields = {
+            "learn_task": "本节课完成滑滑梯小游戏",
+            "knowledge_points": ["goto坐标定位", "collide碰撞检测"],
+            "content_items": [{"kp": "goto坐标定位", "text": "设置角色位置"}],
+            "logic": [{"key": "初始化", "value": "创建角色"}],
+            "growth": ["逻辑推理"],
+            "vocabulary": {"word": "collide", "phonetic": "/kəˈlaɪd/", "meaning": "碰撞", "example": "b.collide(g)"},
+            "homework": {"goal": "调整滑梯速度", "hint": "修改坐标增量"},
+        }
+        record = FakeRecord(
+            course_topic="滑滑梯",
+            course_date="2026-12-21",
+            generated_fields=json.dumps(fields, ensure_ascii=False),
+            knowledge_points="[]",
+            content_items="[]",
+            vocabulary="{}",
+            homework="{}",
+            screenshot_paths="[]",
+            evaluation="学生表现良好",
+            works_image=str(works),
+            process_image=str(process),
+        )
+        content = generate(record, "蔡乙熙", get_template_config("python"))
+        with zipfile.ZipFile(BytesIO(content)) as z:
+            xml = z.read("word/document.xml").decode("utf-8")
+            text = "".join(re.findall(r"<w:t[^>]*>([^<]*)</w:t>", xml))
+            alts = re.findall(r'<wp:docPr[^>]*descr="([^"]*)"', xml)
+            page_breaks = len(re.findall(r'w:type="page"', xml)) + len(re.findall(r"pageBreakBefore", xml))
+
+        # python 模板共 4 页 → 3 个分页标记
+        assert page_breaks == 3
+        for title in (
+            "本节课学习任务", "核心知识点", "作品展示", "代码与算法详解",
+            "程序逻辑与流程", "程序展示", "能力成长", "核心词汇", "课后拓展", "学生评价",
+        ):
+            assert title in text
+        # 作品图与过程图都进入 Word
+        assert "作品展示 1" in alts
+        assert "程序展示 1" in alts
+
+    def test_template_pages_tightened_without_row_split(self):
+        """模板驱动 Word 收紧纵向间距并禁止卡片拆行，避免末页尾巴被切。"""
+        import xml.etree.ElementTree as ET
+
+        W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+        fields = {
+            "learn_task": "本节课完成滑滑梯小游戏",
+            "knowledge_points": ["goto坐标定位", "collide碰撞检测"],
+            "content_items": [{"kp": "goto坐标定位", "text": "设置角色位置"}],
+            "growth": ["逻辑推理", "坐标思维", "代码调试"],
+            "vocabulary": {"word": "collide", "meaning": "碰撞", "example": "b.collide(g)"},
+            "homework": {"goal": "调整滑梯速度", "hint": "修改坐标增量"},
+        }
+        record = FakeRecord(
+            course_topic="滑滑梯",
+            course_date="2026-12-21",
+            generated_fields=json.dumps(fields, ensure_ascii=False),
+            knowledge_points="[]",
+            content_items="[]",
+            vocabulary="{}",
+            homework="{}",
+            screenshot_paths="[]",
+            evaluation="学生表现良好。" * 30,
+        )
+        content = generate(record, "蔡乙熙", get_template_config("python"))
+        with zipfile.ZipFile(BytesIO(content)) as z:
+            root = ET.fromstring(z.read("word/document.xml"))
+
+        rows = root.findall(f".//{W}tr")
+        assert rows
+        assert all(r.find(f"{W}trPr/{W}cantSplit") is not None for r in rows)
+        lines = [
+            int(sp.get(f"{W}line"))
+            for sp in root.findall(f".//{W}spacing")
+            if sp.get(f"{W}lineRule") in (None, "auto") and sp.get(f"{W}line")
+        ]
+        assert lines and max(lines) <= 288
+        assert root.find(f".//{W}body/{W}p/{W}pPr/{W}pageBreakBefore") is not None

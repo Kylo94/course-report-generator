@@ -262,3 +262,30 @@ class TestDirectoryConventions:
             [str(s.report.course_repo_roots), s.report.output_dir, s.database.url]
         )
         assert "/Users/kylo" not in all_defaults
+
+
+class TestReloadExcludes:
+    """热重载不得监控运行时数据目录，避免生成报告时服务自重启、内存任务丢失。"""
+
+    def test_runtime_dirs_excluded_from_watch(self) -> None:
+        from main import _reload_excludes
+        from uvicorn.config import Config
+        from uvicorn.supervisors.watchfilesreload import FileFilter
+
+        excludes = _reload_excludes()
+        root = Path(__file__).resolve().parents[2]
+        assert all(Path(e).is_absolute() for e in excludes if not e.startswith("*"))
+        cfg = Config("backend.app:app", reload=True, reload_excludes=excludes)
+        watch_filter = FileFilter(cfg)
+
+        # 运行时目录里的 .py 变动不得触发重载（Git 快照 / 代码头备份等）
+        for runtime_file in (
+            root / "data/git-snapshots/.tmp-abc/常规课/app.py",
+            root / "data/code-header-backups/foo-20261223.py",
+            root / "logs/tmp.py",
+        ):
+            assert not watch_filter(runtime_file), f"不应触发重载: {runtime_file}"
+
+        # 真正的代码改动仍应触发重载
+        assert watch_filter(root / "backend/api/reports.py")
+        assert watch_filter(root / "main.py")

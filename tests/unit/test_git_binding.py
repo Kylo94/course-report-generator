@@ -1,7 +1,9 @@
 """班级仓库绑定：发现、分支快照、路径校验单元测试。"""
 from __future__ import annotations
 
+import os
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
@@ -202,3 +204,25 @@ class TestDefaultRoots:
         monkeypatch.setenv("CRG_COURSE_REPO_ROOTS", "/workspace/courses")
         roots = git_binding._default_roots()
         assert roots == ["/workspace/courses"]
+
+
+class TestSnapshotPruning:
+    def test_prunes_old_snapshots_keeping_recent(self, tmp_path: Path) -> None:
+        """只保留最近若干快照，且跳过 1 小时内新建的快照。"""
+        now = time.time()
+        for i in range(5):
+            d = tmp_path / f"snap{i}"
+            d.mkdir()
+            (d / ".crg-source.json").write_text("{}", encoding="utf-8")
+            os.utime(d, (now - (10 + i) * 3600, now - (10 + i) * 3600))
+        fresh = tmp_path / "fresh"
+        fresh.mkdir()
+        (fresh / ".crg-source.json").write_text("{}", encoding="utf-8")
+
+        removed = git_binding._prune_snapshots(tmp_path, keep=2)
+
+        assert removed == 3
+        assert (tmp_path / "snap0").exists()
+        assert (tmp_path / "snap1").exists()
+        assert not (tmp_path / "snap2").exists()
+        assert fresh.exists()

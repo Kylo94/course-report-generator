@@ -572,11 +572,11 @@ const BatchReportView = {
               <div v-else-if="item.type === 'cards'">
                 <div v-for="(card, i) in (sharedContent.generated_fields[item.key] || [])" :key="i" class="content-item">
                   <div class="content-item-header">
-                    <el-input :value="card.kp" size="small" style="width:220px"
+                    <el-input :model-value="card.kp" size="small" style="width:220px"
                       @input="updateGeneratedCard(item.key, i, 'kp', $event)" />
                     <el-button size="small" type="danger" link @click="removeGeneratedCard(item.key, i)">删除</el-button>
                   </div>
-                  <el-input :value="card.text" type="textarea" :rows="3" @input="updateGeneratedCard(item.key, i, 'text', $event)" />
+                  <el-input :model-value="card.text" type="textarea" :rows="3" @input="updateGeneratedCard(item.key, i, 'text', $event)" />
                 </div>
                 <el-button size="small" @click="addGeneratedCard(item.key)">+ 添加条目</el-button>
               </div>
@@ -587,11 +587,68 @@ const BatchReportView = {
               <div v-else-if="item.type === 'evaluation'" class="workflow-hint">
                 逐人检查与修改见下方「学生评价」。
               </div>
-              <div v-else-if="['vocabulary', 'homework', 'table'].includes(item.type)">
-                <el-input :value="jsonText(sharedContent.generated_fields[item.key])" type="textarea" :rows="3"
-                  placeholder="结构化内容（JSON）" @blur="updateGeneratedJson(item.key, $event)" />
+              <!-- 核心词汇：填单词/音标/释义/例句，系统内部结构化存储 -->
+              <div v-else-if="item.type === 'vocabulary'" class="struct-editor">
+                <div class="struct-row">
+                  <span class="struct-label">单词</span>
+                  <el-input :model-value="vocabValue(item.key, 'word')" placeholder="如 random"
+                    @input="updateVocab(item.key, 'word', $event)" />
+                </div>
+                <div class="struct-row">
+                  <span class="struct-label">音标</span>
+                  <el-input :model-value="vocabValue(item.key, 'phonetic')" placeholder="如 /ˈrændəm/"
+                    @input="updateVocab(item.key, 'phonetic', $event)" />
+                </div>
+                <div class="struct-row">
+                  <span class="struct-label">释义</span>
+                  <el-input :model-value="vocabValue(item.key, 'meaning')" placeholder="中文含义"
+                    @input="updateVocab(item.key, 'meaning', $event)" />
+                </div>
+                <div class="struct-row">
+                  <span class="struct-label">例句</span>
+                  <el-input :model-value="vocabValue(item.key, 'example')" type="textarea" :rows="2"
+                    placeholder="一句英文例句" @input="updateVocab(item.key, 'example', $event)" />
+                </div>
               </div>
-              <el-input v-else :value="sharedContent.generated_fields[item.key] || ''" type="textarea" :rows="2"
+
+              <!-- 课后拓展：填目标/提示/要求，系统内部结构化存储 -->
+              <div v-else-if="item.type === 'homework'" class="struct-editor">
+                <div class="struct-row">
+                  <span class="struct-label">任务目标</span>
+                  <el-input :model-value="homeworkValue(item.key, 'goal')" type="textarea" :rows="2"
+                    placeholder="这道练习要完成什么" @input="updateHomework(item.key, 'goal', $event)" />
+                </div>
+                <div class="struct-row">
+                  <span class="struct-label">完成提示</span>
+                  <el-input :model-value="homeworkValue(item.key, 'hint')" type="textarea" :rows="2"
+                    placeholder="给学生的思路提示" @input="updateHomework(item.key, 'hint', $event)" />
+                </div>
+                <div class="struct-row">
+                  <span class="struct-label">达标要求</span>
+                  <div class="kp-tags">
+                    <el-tag v-for="(c, i) in homeworkCriteria(item.key)" :key="i" closable
+                      :disable-transitions="false" @close="removeHomeworkCriterion(item.key, i)">{{ c }}</el-tag>
+                    <el-input v-if="hwCriterionKey === item.key" v-model="hwCriterionValue"
+                      class="kp-tag-input" size="small"
+                      @keyup.enter="confirmHomeworkCriterion(item.key)" @blur="confirmHomeworkCriterion(item.key)" />
+                    <el-button v-else size="small" @click="showHomeworkCriterionInput(item.key)">+ 添加</el-button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- 程序逻辑与流程：步骤名/说明两列表格，可增删行 -->
+              <div v-else-if="item.type === 'table'" class="struct-editor">
+                <div v-for="(row, i) in tableRows(item.key)" :key="i" class="table-row-editor">
+                  <el-input :model-value="row.key" size="small" placeholder="步骤名"
+                    @input="updateTableRow(item.key, i, 'key', $event)" />
+                  <el-input :model-value="row.value" size="small" placeholder="说明"
+                    @input="updateTableRow(item.key, i, 'value', $event)" />
+                  <el-button size="small" type="danger" link @click="removeTableRow(item.key, i)">删除</el-button>
+                </div>
+                <el-button size="small" @click="addTableRow(item.key)">+ 添加步骤</el-button>
+              </div>
+
+              <el-input v-else :model-value="sharedContent.generated_fields[item.key] || ''" type="textarea" :rows="2"
                 @input="updateGeneratedField(item.key, $event)" />
             </div>
           </el-card>
@@ -1112,6 +1169,10 @@ const BatchReportView = {
         homework: { goal: '', hints: [], questions: [] },
         generated_fields: {},
       },
+      // 结构化字段(JSON)的本地编辑草稿：输入时即时保存，避免 :value 重渲染覆盖输入
+      generatedJsonDrafts: {},
+      hwCriterionKey: '',
+      hwCriterionValue: '',
       kpInputVisible: false,
       kpInputValue: '',
       regeneratingFields: {},
@@ -1181,6 +1242,7 @@ const BatchReportView = {
       screenshotCategory: 'run',
       // 模板驱动生成的字段与标签（第 3 步检查）
       templateItems: [],
+      _templateLoadSeq: 0,  // 防止旧模板响应覆盖新模板的生成项
       generatedTagKey: '',
       generatedTagValue: '',
       batchDefaultImages: { works: '', process: '' },
@@ -1362,9 +1424,40 @@ const BatchReportView = {
     isTemplateDriven() {
       return Object.keys(this.sharedContent.generated_fields || {}).length > 0;
     },
-    /** 当前模板声明的生成项（用于第 3 步逐项检查） */
+    /**
+     * 第 3 步逐项检查列表：以本次生成数据(generated_fields)的真实字段为准，
+     * 而不是直接展示 templateItems。即便 templateItems 残留了上一个模板
+     * （例如从单片机模板切到 Python 模板），也只会显示实际生成过的字段，
+     * 不会再冒出「传感器/搭建」等不属于本模板的标签。
+     */
     templateContentItems() {
-      return (this.templateItems || []).filter(i => i && i.key);
+      const fields = this.sharedContent.generated_fields || {};
+      const keys = Object.keys(fields);
+      if (keys.length === 0) return [];
+      const configured = new Map(
+        (this.templateItems || []).filter(i => i && i.key).map(i => [i.key, i])
+      );
+      // 各字段的兜底中文名：当前模板配置里找不到该项时使用
+      const fallbackLabel = {
+        learn_task: '本节课学习任务', build_task: '本节课搭建任务', flight_task: '本节课飞行任务',
+        knowledge_points: '核心知识点', content_items: '代码与算法详解', logic: '程序逻辑与流程',
+        structure: '结构拆解与搭建', sensor: '传感器与行为逻辑', growth: '能力成长',
+        vocabulary: '核心词汇', homework: '课后拓展', evaluation: '学生评价',
+      };
+      const fallbackType = {
+        knowledge_points: 'tags', growth: 'tags', content_items: 'cards',
+        logic: 'table', vocabulary: 'vocabulary', homework: 'homework',
+      };
+      return keys.map(key => {
+        const hit = configured.get(key);
+        if (hit) return hit;
+        return {
+          key,
+          label: fallbackLabel[key] || key,
+          type: fallbackType[key] || 'text',
+          page: 1,
+        };
+      });
     },
     /** 当前截图分类的说明（与主模板的两个图片位对齐） */
     screenshotCategoryNote() {
@@ -1686,6 +1779,9 @@ const BatchReportView = {
       }
       if (picked && picked !== this.config.template_id) {
         this.config.template_id = picked;
+        // 必须同步刷新生成项：第3步「模板生成内容」面板用 templateItems 显示标签，
+        // 不刷新会残留上一个模板（如从单片机切到 Python 仍显示「搭建/传感器」）。
+        this.loadTemplateItems(picked);
         return true;
       }
       return false;
@@ -1712,6 +1808,8 @@ const BatchReportView = {
       if (this.batchResults.length === 0) return;
       this.$message.warning('模板已更换，请重新生成报告以按新模板内容生成。');
       this.batchResults = [];
+      this._stopBatchPolling();
+      this.batchRunning = false;
       this.batchTaskId = null;
     },
 
@@ -2110,11 +2208,22 @@ const BatchReportView = {
     _syncKpFromObjectives() {
       const result = this.objectivesResult;
       if (!result || !Array.isArray(result.objectives)) return;
-      if (this.sharedContent.knowledge_points.length > 0) return;
-      this.sharedContent.knowledge_points = result.objectives
+      const kps = result.objectives
         .slice(0, 5)
         .map(o => String(o).replace(/[。；;，,、\s]+$/, '').slice(0, 15))
         .filter(Boolean);
+      if (!kps.length) return;
+      if (JSON.stringify(kps) === JSON.stringify(this.sharedContent.knowledge_points || [])) return;
+      // 课程目标已变化（例如从「幽灵射击 2」切到「幽灵射击 3」）：
+      // 同步新的知识点，并让上一节课的模板生成内容失效。
+      // 否则生成时 existing_content.generated_fields 会把旧字段全量复用，
+      // 导致 AI 全部跳过，报告仍按上一节课的内容生成。
+      this.sharedContent.knowledge_points = kps;
+      if (Object.keys(this.sharedContent.generated_fields || {}).length > 0) {
+        this.sharedContent.generated_fields = {};
+        this.generatedJsonDrafts = {};
+        this.$message.info('课程目标已更新，旧模板内容已清空，请重新生成报告');
+      }
     },
 
     goPrevStep() {
@@ -2137,6 +2246,7 @@ const BatchReportView = {
         homework: { goal: '', hint: '', hints: [], questions: [] },
         generated_fields: {},
       };
+      this.generatedJsonDrafts = {};
       this.isNoCode = false;
       this.config.course_description = '';
     },
@@ -2446,6 +2556,14 @@ const BatchReportView = {
             ? '知识点注释已写入并并入上次提交（未新增提交记录）'
             : '知识点注释已写入，但未自动提交，请查看结果提示'
         );
+        // 用户手动改写了课程目标注释：旧模板内容不再对应新目标，清空以避免生成时全量复用
+        const block = (this.objectivesCommentBlock || '').trim();
+        if (block && this.objectivesCommentDraft.trim() !== block
+            && Object.keys(this.sharedContent.generated_fields || {}).length > 0) {
+          this.sharedContent.generated_fields = {};
+          this.generatedJsonDrafts = {};
+          this.$message.info('课程目标已修改，旧模板内容已清空，请重新生成报告');
+        }
       } catch (e) {
         this.$message.error('写入失败：' + e.message);
       } finally {
@@ -2649,13 +2767,15 @@ const BatchReportView = {
     // ===== 模板驱动生成内容（第 3 步检查） =====
     async loadTemplateItems(templateId) {
       if (!templateId) { this.templateItems = []; return; }
+      const seq = ++this._templateLoadSeq;
       try {
         const cfg = await API.templates.getConfig(templateId);
+        if (seq !== this._templateLoadSeq) return;  // 已有更新请求，丢弃旧响应
         const gen = cfg && cfg.generation;
         this.templateItems = Array.isArray(gen && gen.items) ? gen.items : [];
       } catch (e) {
         console.debug('读取模板生成项失败:', e.message);
-        this.templateItems = [];
+        if (seq === this._templateLoadSeq) this.templateItems = [];
       }
     },
     jsonText(value) {
@@ -2669,11 +2789,109 @@ const BatchReportView = {
         [key]: value,
       };
     },
-    updateGeneratedJson(key, event) {
-      const text = typeof event === 'string' ? event : (event && event.target ? event.target.value : '');
-      let value;
-      try { value = JSON.parse(text || '{}'); } catch (_) { value = text; }
-      this.updateGeneratedField(key, value);
+    /** 把历史遗留值（dict / JSON 字符串 / 任意文本）安全解析为对象 */
+    _coerceObject(value) {
+      if (value && typeof value === 'object' && !Array.isArray(value)) return value;
+      if (typeof value === 'string' && value.trim()) {
+        try {
+          const parsed = JSON.parse(value);
+          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed;
+        } catch (_) { /* 纯文本，按下面的方式兜底 */ }
+      }
+      return {};
+    },
+    /** 把历史遗留值安全解析为 [{key,value}] 列表 */
+    _coerceRows(value) {
+      if (Array.isArray(value)) {
+        return value.map(r => {
+          if (r && typeof r === 'object') {
+            return { key: String(r.key ?? r.kp ?? r.name ?? ''), value: String(r.value ?? r.text ?? r.desc ?? '') };
+          }
+          return { key: '', value: String(r ?? '') };
+        });
+      }
+      if (typeof value === 'string' && value.trim()) {
+        try {
+          const parsed = JSON.parse(value);
+          if (Array.isArray(parsed)) return this._coerceRows(parsed);
+        } catch (_) { /* 忽略 */ }
+      }
+      return [];
+    },
+
+    // ===== 核心词汇（vocabulary）结构化编辑 =====
+    vocabValue(key, field) {
+      const v = this._coerceObject(this.sharedContent.generated_fields[key]);
+      const raw = v[field];
+      return raw == null ? '' : String(raw);
+    },
+    updateVocab(key, field, value) {
+      const v = { ...this._coerceObject(this.sharedContent.generated_fields[key]) };
+      v[field] = value;
+      this.updateGeneratedField(key, v);
+    },
+
+    // ===== 课后拓展（homework）结构化编辑 =====
+    homeworkValue(key, field) {
+      const v = this._coerceObject(this.sharedContent.generated_fields[key]);
+      const raw = v[field];
+      return raw == null ? '' : String(raw);
+    },
+    updateHomework(key, field, value) {
+      const v = { ...this._coerceObject(this.sharedContent.generated_fields[key]) };
+      v[field] = value;
+      this.updateGeneratedField(key, v);
+    },
+    homeworkCriteria(key) {
+      const v = this._coerceObject(this.sharedContent.generated_fields[key]);
+      const list = v.criteria ?? v.hints ?? v.questions ?? [];
+      if (Array.isArray(list)) return list.map(x => (x && typeof x === 'object') ? String(x.goal ?? x.text ?? x.value ?? '') : String(x));
+      return [];
+    },
+    showHomeworkCriterionInput(key) {
+      this.hwCriterionKey = key;
+      this.hwCriterionValue = '';
+    },
+    confirmHomeworkCriterion(key) {
+      const text = String(this.hwCriterionValue || '').trim();
+      if (text) {
+        const v = { ...this._coerceObject(this.sharedContent.generated_fields[key]) };
+        const list = [...this.homeworkCriteria(key), text];
+        // 沿用原字段名（有 questions 写 questions，否则 criteria），保证渲染兼容
+        if (Array.isArray(v.questions)) v.questions = list;
+        else v.criteria = list;
+        this.updateGeneratedField(key, v);
+      }
+      this.hwCriterionKey = '';
+      this.hwCriterionValue = '';
+    },
+    removeHomeworkCriterion(key, i) {
+      const v = { ...this._coerceObject(this.sharedContent.generated_fields[key]) };
+      const list = this.homeworkCriteria(key);
+      list.splice(i, 1);
+      if (Array.isArray(v.questions)) v.questions = list;
+      else v.criteria = list;
+      this.updateGeneratedField(key, v);
+    },
+
+    // ===== 程序逻辑表格（table）结构化编辑 =====
+    tableRows(key) {
+      return this._coerceRows(this.sharedContent.generated_fields[key]);
+    },
+    addTableRow(key) {
+      const list = [...this.tableRows(key), { key: '', value: '' }];
+      this.updateGeneratedField(key, list);
+    },
+    removeTableRow(key, i) {
+      const list = this.tableRows(key);
+      list.splice(i, 1);
+      this.updateGeneratedField(key, list);
+    },
+    updateTableRow(key, i, field, value) {
+      const list = this.tableRows(key);
+      if (!list[i]) return;
+      list[i] = { ...list[i], [field]: value };
+      this.updateGeneratedField(key, list);
     },
     showGeneratedTagInput(key) {
       this.generatedTagKey = key;
@@ -2770,6 +2988,8 @@ const BatchReportView = {
         this.$message.warning('请选择班级');
         return;
       }
+      // 生成前提交所有未失焦的结构化字段草稿，确保用户手改内容进入 payload
+      this.commitAllJsonDrafts();
 
       // 课程库模式内容来自所选课程，无需课程描述；仅「手动填写」模式要求描述。
       if (this.dataSourceMode !== 'course' && this.isNoCode && !this.config.course_description) {
@@ -2857,8 +3077,8 @@ const BatchReportView = {
         this.batchProgressText = started.students_total
           ? `已排队，共 ${started.students_total} 名学生…` : '已排队…';
 
-        // 轮询真实进度，直到任务结束
-        const result = await this._pollBatchTask();
+        // 轮询真实进度，直到任务结束（传入固定 id，避免被状态清空影响）
+        const result = await this._pollBatchTask(started.task_id);
         if (!result) return; // 已取消 / 已中断
 
         await this._applyBatchResult(result);
@@ -2882,16 +3102,27 @@ const BatchReportView = {
       }
     },
 
-    /** 轮询后台任务进度，返回最终结果；取消返回 null */
-    _pollBatchTask() {
+    /**
+     * 轮询后台任务进度，返回最终结果；取消/任务失效返回 null。
+     * taskId 在启动时捕获为固定值，避免生成过程中 this.batchTaskId 被清空/改写导致查错任务。
+     */
+    _pollBatchTask(taskId) {
+      const targetId = taskId || this.batchTaskId;
+      // 每轮轮询分配独立序号：切班级/换模板/重新生成会让旧轮询静默退出，
+      // 避免旧轮询覆盖新进度、重复弹窗，或拿失效 id 查询触发 404。
+      const seq = (this._batchPollSeq || 0) + 1;
+      this._batchPollSeq = seq;
       return new Promise((resolve, reject) => {
+        const isStale = () => seq !== this._batchPollSeq;
         const tick = async () => {
+          if (isStale()) return;  // 已被新轮询取代，静默停止
           try {
             // 更新已用时间
             if (this._batchStartAt) {
               this.batchElapsed = Math.floor((Date.now() - this._batchStartAt) / 1000);
             }
-            const s = await API.reports.batchTaskStatus(this.batchTaskId);
+            const s = await API.reports.batchTaskStatus(targetId);
+            if (isStale()) return;  // await 期间被取代，丢弃这次结果
             this.batchProgress = s.percent || 0;
             this.batchProgressText = s.message || '正在生成...';
 
@@ -2913,6 +3144,17 @@ const BatchReportView = {
             // 仍在运行，继续轮询（1 秒一次）
             this._batchPollTimer = setTimeout(tick, 1000);
           } catch (e) {
+            if (isStale()) return;
+            // 任务已不存在/过期（多为服务重启或热重载导致内存任务丢失）：
+            // 属于可预期的中断，清理失效记录并给出友好提示，不弹误导性的生成失败错误。
+            if (e.status === 404 || /任务不存在或已过期/.test(e.message || '')) {
+              this._clearActiveTask();
+              this.batchProgress = 0;
+              this.batchProgressText = '';
+              this.$message.warning('生成任务已中断（服务可能重启），请重新生成');
+              resolve(null);
+              return;
+            }
             reject(e);
           }
         };
@@ -2921,6 +3163,8 @@ const BatchReportView = {
     },
 
     _stopBatchPolling() {
+      // 递增序号，使所有在途轮询（含正在 await 的 tick）失效
+      this._batchPollSeq = (this._batchPollSeq || 0) + 1;
       if (this._batchPollTimer) {
         clearTimeout(this._batchPollTimer);
         this._batchPollTimer = null;
@@ -2995,7 +3239,7 @@ const BatchReportView = {
           this._batchStartAt = meta.started_at || Date.now();
           this.batchProgressText = '后台生成中，已恢复进度…';
           this.$message.info('已恢复后台生成任务');
-          const result = await this._pollBatchTask();
+          const result = await this._pollBatchTask(meta.task_id);
           this.batchRunning = false;
           if (result) {
             await this._applyBatchResult(result);
@@ -3160,9 +3404,15 @@ const BatchReportView = {
     },
 
     // ===== 导出前自动保存共享内容 =====
+    /** 结构化字段改为即时写入 derived fields，无需再提交草稿；保留以兼容调用点 */
+    commitAllJsonDrafts() {
+      // no-op：vocabulary/homework/table 现由 @input 直接写入 generated_fields
+    },
+
     async autoSaveShared() {
       // 先确保 Vue 的 v-model 更新已处理完毕
       await this.$nextTick();
+      this.commitAllJsonDrafts();
       if (!this.batchId) return;
       const hwGoal = this.sharedContent.homework?.goal || '(empty)';
       console.log('[autoSaveShared] 准备保存 homework.goal =', hwGoal);
@@ -3593,6 +3843,7 @@ const BatchReportView = {
         }
         if (batch.generated_fields && Object.keys(batch.generated_fields).length) {
           this.sharedContent.generated_fields = batch.generated_fields;
+          this.generatedJsonDrafts = {};  // 丢弃旧草稿，避免显示上一个草稿的编辑文本
         }
         if (batch.works_image || batch.process_image) {
           this.batchDefaultImages = {
@@ -3663,6 +3914,7 @@ const BatchReportView = {
         if (batch.homework) this.sharedContent.homework = batch.homework;
         if (batch.generated_fields && Object.keys(batch.generated_fields).length) {
           this.sharedContent.generated_fields = batch.generated_fields;
+          this.generatedJsonDrafts = {};  // 丢弃旧草稿，避免显示上一个草稿的编辑文本
         }
         this.batchDefaultImages = {
           works: batch.works_image || '',

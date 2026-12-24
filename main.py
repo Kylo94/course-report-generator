@@ -29,6 +29,19 @@ def _ensure_data_dir() -> None:
         os.chdir(str(exe_dir))
 
 
+def _reload_excludes() -> list[str]:
+    """热重载排除列表：运行时产生的数据/日志目录与数据库文件。
+
+    uvicorn 的 FileFilter 用 `exclude_dir in path.parents` 比对 watchfiles 返回的
+    绝对路径，所以目录必须传绝对路径；相对路径 "data" 会被静默忽略，导致 Git
+    快照解包触发服务自重启、内存中的异步生成任务丢失。
+    """
+    return [
+        str((Path.cwd() / name).resolve())
+        for name in ("data", "logs", ".pytest_cache", ".ruff_cache")
+    ] + ["*.db", "*.db-*"]
+
+
 def _schedule_browser_open(url: str, delay: float = 1.5) -> None:
     """延迟打开默认浏览器访问应用 URL。
 
@@ -91,6 +104,7 @@ def main() -> int:
             host=settings.server.host,
             port=settings.server.port,
             reload=reload_enabled,
+            reload_excludes=_reload_excludes(),
             log_config=None,  # 使用我们自己的日志配置
         )
         return 0

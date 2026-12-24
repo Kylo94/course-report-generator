@@ -97,6 +97,12 @@ async def log_cleanup_loop() -> None:
                 cleanup_logs()
             else:
                 log.debug("日志自动清理已关闭")
+            # 默认导出目录里的报告副本同样按保留期清理（不受日志开关影响）
+            try:
+                from backend.services.export_cleanup import cleanup_default_exports
+                cleanup_default_exports()
+            except Exception:  # noqa: BLE001
+                log.exception("默认导出目录清理失败")
         except Exception:  # noqa: BLE001
             log.exception("日志定时清理失败")
         await asyncio.sleep(CLEAN_INTERVAL_SECONDS)

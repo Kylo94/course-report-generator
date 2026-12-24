@@ -240,6 +240,8 @@ def _collect_data(record, template_config: dict | None = None) -> dict[str, Any]
         homework_screenshots = extra.get("homework", []) if isinstance(extra, dict) else []
 
     showcase = getattr(record, "_showcase_photo", None)
+    works_image = getattr(record, "works_image", None)
+    process_image = getattr(record, "process_image", None)
 
     # 首页「项目运行效果」：展示图优先，随后运行截图、其他截图
     raw_effect: list[str] = []
@@ -248,6 +250,19 @@ def _collect_data(record, template_config: dict | None = None) -> dict[str, Any]
         if isinstance(image, str) and image not in raw_effect:
             raw_effect.append(image)
     effect_images = _resolve_images(raw_effect)[:4]
+
+    # 与 report_renderer._images_for 对齐：作品位/过程位优先取学生逐人图片，
+    # 再兜底截图。之前 Word 完全没读 works_image / process_image，导致过程图丢失。
+    works_images = _resolve_images([works_image or showcase]) if (works_image or showcase) else []
+    if not works_images:
+        works_images = _resolve_images(_as_list(run_screenshots) or screenshots)[:4]
+    process_images = _resolve_images([process_image]) if process_image else []
+    if not process_images:
+        process_images = _resolve_images(_as_list(code_screenshots) or _as_list(run_screenshots))[:4]
+
+    generated_fields = _load_json(getattr(record, "generated_fields", None), {}) or {}
+    if not isinstance(generated_fields, dict):
+        generated_fields = {}
 
     return {
         "course_topic": getattr(record, "course_topic", "") or "",
@@ -258,6 +273,9 @@ def _collect_data(record, template_config: dict | None = None) -> dict[str, Any]
         "content_items": content_items if isinstance(content_items, list) else [],
         "vocabulary": vocabulary if isinstance(vocabulary, dict) else {},
         "homework": homework if isinstance(homework, dict) else {},
+        "generated_fields": generated_fields,
+        "works_images": works_images,
+        "process_images": process_images,
         "effect_images": effect_images,
         "code_images": _resolve_images(code_screenshots)[:2],
         "homework_images": _resolve_images(homework_screenshots)[:2],
@@ -2037,6 +2055,263 @@ def _build_classic_document(
     _set_run_font(run, merged["font_body"], 11, color="#334155")
 
 
+def _tighten_template_spacing(doc, line_twips: int = 288, factor: float = 0.72) -> None:
+    """模板驱动 Word 的纵向紧凑化与防拆行。
+
+    Word（尤其 WPS/GenOffice）对中文字体的实际行高是「字体 ascent+descent ×
+    行距倍数」，比按字号估算更高；旧版式的 1.5 倍行距 + 标题 14/8pt 间距 +
+    卡片内边距叠加后，区块密集的末页容易溢出，最后一个卡片被拦腰拆到下一页，
+    表现为「第 4 页尾巴被切了一段」。
+
+    仅对模板驱动文档统一收紧行距、段前段后与单元格上下内边距，保持层级和卡片
+    结构不变；同时禁止表格行跨页断开，即使内容超长也整块移至下一页而非被切断。
+    """
+    from docx.oxml import OxmlElement
+    from docx.oxml.ns import qn
+
+    for p in doc.element.body.iter(qn("w:p")):
+        pPr = p.find(qn("w:pPr"))
+        if pPr is None:
+            pPr = OxmlElement("w:pPr")
+            p.insert(0, pPr)
+        sp = pPr.find(qn("w:spacing"))
+        if sp is None:
+            sp = OxmlElement("w:spacing")
+            pPr.append(sp)
+        if sp.get(qn("w:lineRule")) in (None, "auto"):
+            old_line = int(sp.get(qn("w:line"), "360"))
+            if old_line > line_twips:
+                sp.set(qn("w:line"), str(line_twips))
+            sp.set(qn("w:lineRule"), "auto")
+        for attr in ("before", "after"):
+            val = sp.get(qn(f"w:{attr}"))
+            if val is not None:
+                sp.set(qn(f"w:{attr}"), str(max(0, int(round(int(val) * factor)))))
+        text = "".join(t.text or "" for t in p.iter(qn("w:t")))
+        if not text and not p.findall(".//" + qn("w:drawing")):
+            # 空段落用于分隔相邻表格（删掉会导致表格合并），只压高度不删除
+            sp.set(qn("w:before"), "0")
+            sp.set(qn("w:after"), "0")
+            sp.set(qn("w:line"), "120")
+
+    for tcMar in doc.element.body.iter(qn("w:tcMar")):
+        for side in ("top", "bottom"):
+            el = tcMar.find(qn(f"w:{side}"))
+            if el is not None and el.get(qn("w:w")):
+                el.set(qn("w:w"), str(max(40, int(round(int(el.get(qn("w:w"))) * factor)))))
+
+    for tbl in doc.tables:
+        _prevent_row_split(tbl)
+
+
+def _build_template_document(
+    doc,
+    data: dict,
+    student_name: str,
+    merged: dict,
+    template_config: dict | None,
+):
+    """模板驱动版式：与 HTML/PDF 共用 build_render_pages()，逐页逐区块渲染。
+
+    这样 Word 的页数、区块顺序、作品图/过程图与用户模板保持一致，不再走
+    _build_classic_document 的硬编码旧四页结构。
+    """
+    from docx.enum.table import WD_ALIGN_VERTICAL, WD_TABLE_ALIGNMENT
+    from docx.enum.text import WD_ALIGN_PARAGRAPH
+    from docx.shared import Cm, Pt
+
+    from backend.services.template_generation import (
+        build_render_pages,
+        get_generation_config,
+        get_template_meta,
+    )
+
+    config = template_config or {}
+    template_id = config.get("id")
+    meta = get_template_meta(template_id)
+    page_titles = meta.get("page_titles", {}) or {}
+
+    section = doc.sections[0]
+    section.header_distance = Cm(0)
+    section.footer_distance = Cm(0)
+    section.different_first_page_header_footer = False
+
+    page_border = (config.get("theme") or {}).get("page_border")
+    if page_border:
+        try:
+            _add_page_border(section, page_border)
+        except Exception as e:
+            log.warning("Word 页边框添加失败: %s", e)
+
+    background = _resolve_classic_background(config)
+    if background:
+        try:
+            _add_fullpage_background(section.header, background)
+        except Exception as e:
+            log.warning("Word 整页背景图添加失败: %s", e)
+
+    logo_path, logo_cfg = _resolve_logo(config, data.get("logo_config"))
+    show_logo_all = logo_cfg.get("show_on_all_pages", True)
+
+    def start_page(first: bool = False) -> bool:
+        if not logo_path:
+            return False
+        if not first and not show_logo_all:
+            return False
+        _add_classic_logo(doc, logo_path, logo_cfg, page_break=not first)
+        return True
+
+    # 与 report_renderer 保持一致：generated_fields 为主，旧字段兜底
+    fields = dict(data.get("generated_fields") or {})
+    for alias, val in (
+        ("knowledge_points", data["knowledge_points"]),
+        ("content_items", data["content_items"]),
+        ("ability_improvement", data["ability_improvement"]),
+        ("vocabulary", data["vocabulary"]),
+        ("homework", data["homework"]),
+        ("evaluation", data["evaluation"]),
+    ):
+        fields.setdefault(alias, val)
+
+    ctx_images = {
+        "effect_images": data["effect_images"],
+        "works_images": data["works_images"],
+        "process_images": data["process_images"],
+        "run_images": data["effect_images"],
+        "code_images": data["code_images"],
+    }
+    gen_pages = build_render_pages(template_id, fields, ctx_images)
+    content_width = _content_width_mm(merged)
+
+    def _section_title(label: str):
+        _add_classic_heading(doc, label or "未命名区块", merged, level=None)
+
+    def _image_placeholder():
+        cell = _make_classic_card(doc, merged, "#F8FAFC")
+        p = cell.paragraphs[0]
+        p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        run = p.add_run("相关图片待补充")
+        _set_run_font(run, merged["font_body"], 10.5, color="#94A3B8")
+
+    for pno in sorted(gen_pages):
+        has_logo = start_page(first=(pno == sorted(gen_pages)[0]))
+        if pno == 1:
+            _add_classic_title(doc, data["course_topic"], merged)
+            subtitle = meta.get("subtitle", "")
+            if subtitle:
+                p = doc.add_paragraph()
+                p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+                p.paragraph_format.space_before = Pt(0)
+                p.paragraph_format.space_after = Pt(4)
+                run = p.add_run(subtitle)
+                _set_run_font(run, merged["font_body"], 11, color=merged["primary_color"])
+            _add_classic_student_pill(doc, student_name, data["course_date"], merged)
+        else:
+            title = page_titles.get(str(pno), page_titles.get(pno, ""))
+            if title:
+                _add_classic_heading(
+                    doc, title, merged, level=1,
+                    page_break=not has_logo, center=True, left_bar=False, size=16,
+                )
+            elif not has_logo:
+                doc.add_page_break()
+
+        for it in gen_pages[pno]:
+            item_type = it.get("type")
+            label = it.get("label") or ""
+            value = it.get("value")
+
+            if item_type == "images":
+                _section_title(label)
+                paths = [p for p in (it.get("images") or []) if p][:4]
+                if paths:
+                    count = len(paths)
+                    _add_classic_image_grid(
+                        doc, paths, merged,
+                        cell_width_mm=82 if count <= 2 else 78,
+                        max_h_mm=80 if count <= 2 else 52,
+                        cols=1 if count == 1 else 2,
+                        alt_prefix=label or "图片",
+                    )
+                else:
+                    _image_placeholder()
+
+            elif item_type == "tags":
+                _section_title(label)
+                points = [str(v) for v in (value or []) if v]
+                if points:
+                    _add_classic_knowledge_cards(doc, points, merged)
+                else:
+                    _add_classic_body_card(doc, "暂无记录", merged)
+
+            elif item_type == "cards":
+                _section_title(label)
+                cards = [c for c in (value or []) if isinstance(c, dict)]
+                if cards:
+                    for c in cards:
+                        _add_classic_content_card(
+                            doc, str(c.get("kp", "") or "本课内容"),
+                            str(c.get("text", "") or ""), merged,
+                        )
+                else:
+                    _add_classic_content_card(doc, "本课内容", "本课内容暂未生成。", merged)
+
+            elif item_type == "table":
+                _section_title(label)
+                rows = [r for r in (value or []) if isinstance(r, dict)]
+                if not rows:
+                    _add_classic_body_card(doc, "暂无记录", merged)
+                else:
+                    tbl = doc.add_table(rows=len(rows), cols=2)
+                    tbl.alignment = WD_TABLE_ALIGNMENT.CENTER
+                    _set_table_borders(tbl, merged["primary_color"])
+                    _set_table_width(tbl, content_width, [content_width * 0.30, content_width * 0.70])
+                    _prevent_row_split(tbl)
+                    for idx, row in enumerate(rows):
+                        for col, text in enumerate((row.get("key", ""), row.get("value", ""))):
+                            cell = tbl.cell(idx, col)
+                            cell.vertical_alignment = WD_ALIGN_VERTICAL.CENTER
+                            _set_cell_margins(cell, 40, 40, 80, 80)
+                            if col == 0:
+                                _set_cell_shading(cell, merged.get("heading_fill") or "#F4F7F9")
+                            p = cell.paragraphs[0]
+                            p.paragraph_format.space_before = Pt(0)
+                            p.paragraph_format.space_after = Pt(0)
+                            p.paragraph_format.line_spacing = 1.35
+                            run = p.add_run(str(text or ""))
+                            _set_run_font(
+                                run, merged["font_title"] if col == 0 else merged["font_body"],
+                                float(merged["font_size_body"]),
+                                bold=(col == 0),
+                                color=merged["primary_color"] if col == 0 else "#334155",
+                            )
+
+            elif item_type == "vocabulary":
+                _section_title(label)
+                vocab = value if isinstance(value, dict) else {}
+                if vocab.get("word"):
+                    _add_classic_vocab_card(doc, vocab, merged)
+                else:
+                    _add_classic_body_card(doc, "暂无记录", merged)
+
+            elif item_type == "homework":
+                _section_title(label)
+                hw = value if isinstance(value, dict) else {}
+                _add_classic_body_card(doc, str(hw.get("goal") or "暂无作业"), merged)
+                hint = hw.get("hint") or ""
+                if not hint and isinstance(hw.get("hints"), list) and hw["hints"]:
+                    hint = hw["hints"][0]
+                if hint:
+                    _add_classic_hint_label(doc, merged)
+                    _add_classic_hint_card(doc, str(hint), merged)
+
+            else:
+                _section_title(label)
+                _add_classic_body_card(doc, str(value or "暂无记录"), merged)
+
+    _tighten_template_spacing(doc)
+
+
 def _build_document(
     record,
     student_name: str = "",
@@ -2054,14 +2329,17 @@ def _build_document(
 
     template_id = (template_config or {}).get("id")
     template_theme = (template_config or {}).get("theme", {}) or {}
-    # PDF 风格版式（整页背景 + 卡片）不再只按模板名判断：
-    # 1) classic/minimal 始终使用（minimal 无背景图，但保留卡片与页边框）；
-    # 2) 其余模板只要配置了 background_image 就使用，保证 Word 与 HTML/PDF 视觉一致。
-    # 注意：tech_frontier 等模板的 config.json 可能没有 id 字段，必须以主题配置为准。
-    use_pdf_style = template_id in ("classic", "minimal") or bool(
-        template_theme.get("background_image")
-    )
-    if use_pdf_style:
+    # 模板驱动模板（配置了 generation.items）：Word 与 HTML/PDF 共用页结构，
+    # 保证页数、区块顺序、作品图/过程图与用户模板一致。
+    from backend.services.template_generation import is_template_driven
+    template_driven = is_template_driven(template_id)
+    if template_driven:
+        _build_template_document(doc, data, student_name, merged, template_config)
+    elif template_id in ("classic", "minimal") or bool(template_theme.get("background_image")):
+        # PDF 风格版式（整页背景 + 卡片）不再只按模板名判断：
+        # 1) classic/minimal 始终使用（minimal 无背景图，但保留卡片与页边框）；
+        # 2) 其余模板只要配置了 background_image 就使用，保证 Word 与 HTML/PDF 视觉一致。
+        # 注意：tech_frontier 等模板的 config.json 可能没有 id 字段，必须以主题配置为准。
         _build_classic_document(doc, data, student_name, merged, template_config)
     else:
         _setup_header_footer(doc, template_config, merged, data.get("logo_config"))

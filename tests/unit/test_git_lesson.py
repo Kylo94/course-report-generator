@@ -135,3 +135,33 @@ class TestExtractLessonDiff:
     def test_missing_folder_raises(self, tmp_path: Path) -> None:
         with pytest.raises(FileNotFoundError):
             extract_lesson_diff(tmp_path / "not-exist")
+
+    def test_commit_message_matches_lesson_folder_over_tied_file_counts(self, tmp_path: Path) -> None:
+        """提交信息里的课程名优先于改动文件数并列的旧课目录。
+
+        复现真实场景：一次「消灭海盗 1」提交同时修改了「数字华容道」的 3 个文件
+        并新增了「消灭海盗」的 3 个文件，旧逻辑按文件数并列取先出现的目录，
+        会误识别成数字华容道。
+        """
+        repo = tmp_path / "course"
+        _init_repo(repo)
+        old = repo / "常规课" / "21-22.数字华容道"
+        new = repo / "常规课" / "23-25.消灭海盗"
+        for name in ("app.py", "piece.py", "tools.py"):
+            _write(old / name, "print('base')\n")
+        _git(repo, "add", ".")
+        _git(repo, "commit", "-qm", "数字华容道 1")
+
+        # 旧课目录顺手修改 3 个文件，新课目录新增 3 个文件（并列 3:3）
+        for name in ("app.py", "piece.py", "tools.py"):
+            _write(old / name, "print('base')\nprint('tuned')\n")
+        for name in ("app.py", "gun.py", "pirate.py"):
+            _write(new / name, "title('消灭海盗')\n")
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-qm", "消灭海盗 1")
+
+        diff = extract_lesson_diff(repo)
+
+        assert diff.relative_path == "常规课/23-25.消灭海盗"
+        assert diff.last_commit.message == "消灭海盗 1"
+        assert "title('消灭海盗')" in diff.diff_text

@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import re
 import subprocess
-from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
@@ -200,24 +199,63 @@ def _has_added_code(changes: list[FileChange]) -> bool:
     )
 
 
+def _commit_keywords(message: str) -> list[str]:
+    """从提交信息中提取可用于匹配课程目录的关键词（长词优先）。
+
+    例如 ``"消灭海盗 1"`` → ``["消灭海盗"]``；``"feat: 数字华容道2"`` → ``["数字华容道"]``。
+    """
+    clean = re.sub(r"^[a-zA-Z]+(\([^)]*\))?!?:\s*", "", message.strip())
+    words = re.findall(r"[\u4e00-\u9fff]+|[A-Za-z]{2,}", clean)
+    seen: set[str] = set()
+    result: list[str] = []
+    for word in sorted(words, key=len, reverse=True):
+        if word not in seen:
+            seen.add(word)
+            result.append(word)
+    return result
+
+
 def _infer_lesson_relpath(repo_root: Path, ref: str) -> str | None:
     """当选中仓库根目录时，从最近有效提交推断真正的课程文件夹。
 
-    取最近一次含代码新增的提交里，改动文件最集中的目录作为课程目录；
-    并列时取 diff 中先出现的目录，保证结果稳定。
+    优先用提交信息里的课程关键词匹配目录名（例如提交「消灭海盗 1」对应
+    「23-25.消灭海盗」），避免一次提交中顺手修改的旧课目录因改动文件数并列
+    而被误选；没有关键词命中时，再按新增文件数、新增代码行数评分。
     """
     for commit in _log_commits(repo_root, ".", ref):
         changes = _commit_changes(repo_root, commit.sha, ".")
         candidates = [
-            PurePosixPath(c.path).parent.as_posix()
-            for c in changes
+            c for c in changes
             if c.status != "D" and _is_code_file(c.path) and c.added_lines
         ]
-        candidates = [c for c in candidates if c and c != "."]
-        if not candidates:
+        # 目录 -> [新增文件数, 新增代码行数, 首次出现顺序]
+        stats: dict[str, list[int]] = {}
+        for idx, change in enumerate(candidates):
+            parent = PurePosixPath(change.path).parent.as_posix()
+            if not parent or parent == ".":
+                continue
+            entry = stats.setdefault(parent, [0, 0, idx])
+            if change.status == "A":
+                entry[0] += 1
+            entry[1] += len(change.added_lines)
+        if not stats:
             continue
-        counts = Counter(candidates)
-        return max(counts.items(), key=lambda item: item[1])[0]
+
+        for keyword in _commit_keywords(commit.message):
+            matched = [
+                directory for directory in stats
+                if keyword in PurePosixPath(directory).name
+            ]
+            if matched:
+                return max(
+                    matched,
+                    key=lambda d: (stats[d][0], stats[d][1], -stats[d][2]),
+                )
+
+        return max(
+            stats.items(),
+            key=lambda item: (item[1][0], item[1][1], -item[1][2]),
+        )[0]
     return None
 
 

@@ -20,7 +20,11 @@ const API = {
       const json = await resp.json();
       if (!resp.ok) {
         const detail = json.detail || `HTTP ${resp.status}`;
-        throw new Error(typeof detail === 'string' ? detail : JSON.stringify(detail));
+        const err = new Error(typeof detail === 'string' ? detail : JSON.stringify(detail));
+        // 附带状态码/原始 detail，便于调用方区分「任务已过期(404)」等可预期情况
+        err.status = resp.status;
+        err.detail = json.detail;
+        throw err;
       }
       return json;
     } catch (err) {

@@ -14,7 +14,7 @@ database:
 server:
   host: 127.0.0.1
   port: 8765
-  reload: true   # 开发时自动重载
+  reload: false  # 日常使用关闭热重载，避免生成报告时 Git 快照写入触发服务重启、丢失内存任务；开发改代码时手动重启即可
 
 # 报告
 # 三个核心目录约定（桌面默认值；Docker 版由 compose 挂载 + CRG_* 覆盖对齐）：

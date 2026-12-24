@@ -17,8 +17,10 @@ import hashlib
 import io
 import json
 import os
+import shutil
 import subprocess
 import tarfile
+import time
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
@@ -31,6 +33,9 @@ log = get_logger(__name__)
 
 MAX_FILE_BYTES = 10 * 1024 * 1024
 MAX_TOTAL_BYTES = 60 * 1024 * 1024
+# 快照按 commit sha 缓存，可随时从 git archive 重建；只保留最近若干个，避免无限膨胀
+MAX_SNAPSHOTS = 12
+SNAPSHOT_MIN_KEEP_SECONDS = 3600
 _KEEP_SUFFIXES = {
     ".py", ".pyw", ".cpp", ".cc", ".cxx", ".c++", ".c", ".h", ".hpp", ".hh", ".hxx",
     ".txt", ".md", ".json", ".png", ".jpg", ".jpeg", ".webp", ".gif",
@@ -430,6 +435,43 @@ def _safe_extract(tar_bytes: bytes, dest: Path) -> int:
     return written
 
 
+def _prune_snapshots(base: Path, keep: int = MAX_SNAPSHOTS) -> int:
+    """清理超过数量上限的旧 Git 快照缓存。
+
+    快照只是 `git archive` 的只读副本，按 commit sha 可随时重建，不需要长期保留。
+    最近 1 小时内产生的快照一律跳过，避免删掉正在被并发请求使用的目录。
+    """
+    now = time.time()
+    entries: list[tuple[float, Path]] = []
+    try:
+        for entry in base.iterdir():
+            if not entry.is_dir() or entry.name.startswith(".tmp-"):
+                continue
+            if not (entry / ".crg-source.json").exists():
+                continue
+            try:
+                mtime = entry.stat().st_mtime
+            except OSError:
+                continue
+            if now - mtime < SNAPSHOT_MIN_KEEP_SECONDS:
+                continue
+            entries.append((mtime, entry))
+    except OSError:
+        return 0
+
+    entries.sort(key=lambda item: item[0], reverse=True)
+    removed = 0
+    for _, old in entries[keep:]:
+        try:
+            shutil.rmtree(old)
+            removed += 1
+        except OSError:
+            log.debug("跳过无法删除的旧快照: %s", old)
+    if removed:
+        log.info("已清理 %d 个过期 Git 快照缓存，保留最近 %d 个", removed, keep)
+    return removed
+
+
 def snapshot_folder(repo: str | Path, branch: str, folder: str | Path) -> ResolvedFolder:
     """把分支上指定文件夹导出为只读快照，返回快照路径。"""
     root = repo_root(repo)
@@ -498,6 +540,7 @@ def snapshot_folder(repo: str | Path, branch: str, folder: str | Path) -> Resolv
         shutil.rmtree(tmp, ignore_errors=True)
         raise
 
+    _prune_snapshots(base)
     target = dest if rel == "." else dest / rel
     log.info(
         "Git 分支快照: repo=%s branch=%s sha=%s path=%s files=%d",
