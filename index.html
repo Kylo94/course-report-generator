@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>课报工坊 v1.8.0</title>
+  <title>课报工坊 v1.8.1</title>
   <meta name="description" content="课报工坊 — 模板化课程页面报告生成工具：按模板配置生成内容，导出 PDF / Word / 长图，支持班级批量处理与本地数据管理。" />
   <link rel="stylesheet" href="styles.css" />
 </head>
@@ -33,7 +33,7 @@
     <section class="hero" id="top">
       <div class="wrap hero-grid">
         <div class="hero-copy">
-          <span class="badge"><span data-version-label>v1.8.0</span> · 已发布</span>
+          <span class="badge"><span data-version-label>v1.8.1</span> · 已发布</span>
           <h1>把一节课，变成一份<br /><em>看得见成长</em>的报告</h1>
           <p class="lede">
             面向少儿编程 / 科技课程教师的模板化页面报告工具。写好模板，选好班级与学生，
@@ -257,7 +257,7 @@ uv run pytest -q</code></pre>
           <div class="code-block">
             <div class="code-label">拉取指定版本</div>
             <button class="copy" type="button">复制</button>
-            <pre><code>docker pull ghcr.io/kylo94/course-report-generator:1.8.0</code></pre>
+            <pre><code>docker pull ghcr.io/kylo94/course-report-generator:1.8.1</code></pre>
           </div>
           <div class="code-block">
             <div class="code-label">拉取最新版</div>
@@ -268,7 +268,7 @@ uv run pytest -q</code></pre>
             <div class="code-label">用仓库提供的 compose 文件启动</div>
             <button class="copy" type="button">复制</button>
             <pre><code>docker compose -f docker-compose.ghcr.yml up -d
-CRG_IMAGE_TAG=1.8.0 docker compose -f docker-compose.ghcr.yml up -d</code></pre>
+CRG_IMAGE_TAG=1.8.1 docker compose -f docker-compose.ghcr.yml up -d</code></pre>
           </div>
           <div class="code-block wide">
             <div class="code-label">日常运维</div>
@@ -359,14 +359,14 @@ docker compose -f docker-compose.ghcr.yml down
       <div class="wrap two-col">
         <div class="section-head left">
           <span class="kicker">最近更新</span>
-          <h2>v1.8.0</h2>
+          <h2>v1.8.1</h2>
         </div>
         <ul class="changelog">
-          <li>模板驱动生成：模板配置决定页面结构、字段与内容，选好班级与学生即可按模板生成报告。</li>
-          <li>班级预设模板与最近使用模板；阶段报告按班级批次生成，支持标题、背景与 Logo 自定义。</li>
-          <li>课程库支持手动录入与本地数据自动建库，卡片式逐级浏览，知识点可作为报告生成语料。</li>
-          <li>日志自动清理与设置页日志管理；报告记录、导出审查与长图导出一并完善。</li>
-          <li>更早版本：报告工作台布局与全局视觉焕新；桌面包四平台构建与 GHCR 多架构镜像上线。</li>
+          <li>第 3 步模板生成内容改为专用表单（词汇、作业、表格），无需手写 JSON，修复输入即重置的问题。</li>
+          <li>Git 提交识别优先匹配课程名关键词，课程目标变化时自动清空旧模板内容，不再串课。</li>
+          <li>Word 导出与 HTML / PDF 共用模板页结构，补齐学生作品图与过程图，末页不再被拆行切断。</li>
+          <li>Git 快照与默认导出副本自动清理，不再长期堆积占用磁盘；测试输出全面隔离。</li>
+          <li>关闭日常热重载，避免生成报告时服务自重启导致任务中断；更早版本：模板驱动重构、课程库卡片式浏览、班级预设模板与五维评分。</li>
         </ul>
       </div>
     </section>
@@ -374,7 +374,7 @@ docker compose -f docker-compose.ghcr.yml down
 
   <footer>
     <div class="wrap footer-inner">
-      <span>课报工坊 · v1.8.0</span>
+      <span>课报工坊 · v1.8.1</span>
       <a href="https://github.com/Kylo94/course-report-generator" target="_blank" rel="noopener">查看源码</a>
     </div>
   </footer>
