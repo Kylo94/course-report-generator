@@ -1,4 +1,4 @@
-# 📄 课报工坊 v1.8.0
+# 📄 课报工坊 v1.8.1
 
 **课报工坊** — 面向教师的模板化页面报告生成工具。
 
@@ -102,7 +102,7 @@ UI 只显示「我的模板」；内置模板作为创建时的基础可选并�
 
 1. **内容来源**：手动选择目录 / Git 分析（按绑定分支分析最近提交，识别课程名与日期）/ 手动填写内容。右侧公共设置（输出目录、模板、截图）从第 1 步起可见。
 2. **预览生成**：确认课程日期、名称、知识点预览，勾选本课学生；点「生成报告」后由后台任务执行，显示真实阶段进度，可取消、可离开页面继续，完成时浏览器通知。
-3. **检查修改**：编辑知识点、内容详解、单词、作业与每位学生评价，支持单学生评价重试、30 秒自动保存。
+3. **检查修改**：编辑知识点、内容详解、单词、作业与每位学生评价，按字段类型提供专用表单（词汇表、作业目标与提示、程序逻辑表格），无需手写 JSON；重新识别课程目标时自动清空上一节课的旧模板内容，避免串课。支持单学生评价重试、30 秒自动保存。
 4. **确认并导出**：确认名单，逐份导出 PDF + Word（+ 长图），失败项自动跳过。
 
 工作台顶部常驻分支状态条，显示绑定仓库 / 分支、当前检出分支与一致性，可一键切换。
@@ -204,6 +204,15 @@ Docker 版务必让 compose 挂载的「冒号右侧」与 `CRG_*` 注入路径�
 
 「设置 → 日志管理」可查看日志文件列表、占用大小与修改时间，设置保留天数（默认 7 天），并手动清理过期日志。应用启动时及每 24 小时会自动清理一次过期滚动日志；正在写入的当前日志不会被删除。
 
+### 数据与缓存清理
+
+`./data` 中可再生的缓存会自动回收，避免长期占用磁盘：
+
+- **Git 分支快照**：只保留最近 12 个快照（按仓库 + 分支 + 路径 + commit sha 缓存，随时可从 Git 重建）。
+- **默认导出副本**：`data/reports` 下的 PDF / Word / 长图副本保留 14 天、最多 200 个（最近 1 小时内不删，防止导出弹窗的下载链接立即失效）；未设自定义输出目录时放宽到 90 天 / 1000 个。数据库、草稿与自定义输出目录中的文件不受影响。
+
+清理随启动及每 24 小时后台任务执行，实现见 `backend/services/export_cleanup.py`。
+
 ---
 
 ## Docker 部署
@@ -213,7 +222,7 @@ GitHub Actions 在 push 到 `main` 或打 `v*` tag 时自动构建 amd64 / arm64
 ```bash
 docker pull ghcr.io/kylo94/course-report-generator:latest
 docker compose -f docker-compose.ghcr.yml up -d          # latest
-CRG_IMAGE_TAG=1.8.0 docker compose -f docker-compose.ghcr.yml up -d  # 固定版本
+CRG_IMAGE_TAG=1.8.1 docker compose -f docker-compose.ghcr.yml up -d  # 固定版本
 docker compose -f docker-compose.ghcr.yml logs -f
 ```
 
@@ -236,13 +245,15 @@ docker compose down
 
 ```bash
 uv sync                                # 安装依赖
-uv run python main.py                  # 开发模式启动（自动重载）
+uv run python main.py                  # 启动服务（默认关闭热重载，改代码后手动重启）
 uv run pytest -q                       # 运行测试
 uv run pytest --cov --cov-report=html  # 覆盖率
 uv run ruff check .                    # 代码检查
 ```
 
-版本号唯一来源是 [backend/version.py](backend/version.py)，`pyproject.toml`、`backend/config.py`、`build.py`、`build.spec` 都从这里读取。发版只改该文件，再 `uv lock` 更新锁文件、同步 README 版本历史。
+默认关闭热重载（`server.reload: false`），避免生成报告时 Git 快照写入触发服务自重启、丢失内存中的生成任务；开发时可在 `config/app.yaml` 开启 `reload: true` 或用 `CRG_SERVER__RELOAD=true` 覆盖，运行时目录已按绝对路径排除在监听之外。
+
+版本号唯一来源是 [backend/version.py](backend/version.py)，`pyproject.toml`、`backend/config.py`、`build.py`、`build.spec` 都从这里读取。发版只改该文件，再 `uv lock` 更新锁文件、同步 README 与项目主页的版本历史。
 
 ---
 
@@ -270,6 +281,7 @@ macOS 首次运行若提示「身份不明」，按住 Control 点击 App → �
 ## 版本历史
 
 ```
+v1.8.1 — 稳定性与体验修复：第3步结构化字段专用表单（免 JSON 输入、修复输入即重置）；Git 提交关键词优先的课程目录推断；课程目标更新时旧模板内容失效；Word 模板驱动排版对齐 HTML/PDF 并防末页拆行；Git 快照与导出副本自动清理；关闭日常热重载防生成任务中断
 v1.8.0 — 模板驱动重构：按课程库知识语料重建模板配置；课程库改为卡片式浏览并支持本地数据导入；移除全局默认模板与「创建报告自动加课程」；班级预设模板与最近使用；README 以模板为核心重写
 v1.7.0 — 教师/班级归属、学生多班转班、五维评分与成长曲线、三级课程库、工作台三入口、三页成长报告、导出审查、阶段性一页 A4 报告、按厂商独立保存 AI Key
 v1.6.4 — 统一工程/输出/数据三类目录约定并集中到配置常量；Compose 模板显式挂载并对齐路径；Word 导出按背景配置启用整页背景
